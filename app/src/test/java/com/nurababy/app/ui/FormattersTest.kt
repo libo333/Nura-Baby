@@ -176,6 +176,32 @@ class FormattersTest {
     }
 
     @Test
+    fun springForwardDayCountsRealElapsedTime() {
+        withDefaultTimeZone("America/New_York") { zone ->
+            // 2026-03-08: local clocks jump from 02:00 to 03:00.
+            val start = zone.epochMillisOf(LocalDateTime.of(2026, 3, 8, 0, 0))
+            val end = zone.epochMillisOf(LocalDateTime.of(2026, 3, 8, 4, 0))
+            val now = zone.epochMillisOf(LocalDateTime.of(2026, 3, 8, 12, 0))
+            val record = sleepRecord(id = "dst", startedAt = start, endedAt = end)
+
+            assertEquals(3 * 60 * 60 * 1_000L, calculateTodaySleep(listOf(record), now))
+        }
+    }
+
+    @Test
+    fun fallBackDayCountsRealElapsedTime() {
+        withDefaultTimeZone("America/New_York") { zone ->
+            // 2026-11-01: local clocks repeat the 01:00-02:00 hour.
+            val start = zone.epochMillisOf(LocalDateTime.of(2026, 11, 1, 0, 0))
+            val end = zone.epochMillisOf(LocalDateTime.of(2026, 11, 1, 4, 0))
+            val now = zone.epochMillisOf(LocalDateTime.of(2026, 11, 1, 12, 0))
+            val record = sleepRecord(id = "dst", startedAt = start, endedAt = end)
+
+            assertEquals(5 * 60 * 60 * 1_000L, calculateTodaySleep(listOf(record), now))
+        }
+    }
+
+    @Test
     fun formatDurationShowsHoursAndMinutes() {
         assertEquals("1h 30min", formatDuration(90 * 60 * 1_000L))
         assertEquals("2h 0min", formatDuration(120 * 60 * 1_000L))

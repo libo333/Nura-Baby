@@ -67,4 +67,6 @@
     <string name="calendar_show_all_days">Show all days</string>
     <string name="calendar_day_with_records">%1$s, has sleep records</string>
     <string name="records_empty_for_day">No records for this day.</string>
+    <string name="timer_channel_name">Sleep timer</string>
+    <string name="timer_channel_description">Shows the running sleep timer with quick actions.</string>
 </resources>

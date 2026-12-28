@@ -37,6 +37,40 @@ class SleepCalendarTest {
         syncState = SyncState.PENDING
     )
 
+    private fun recordAt(
+        id: String,
+        startedAt: Long,
+        endedAt: Long?,
+        type: SleepType = SleepType.NIGHT_SLEEP
+    ): SleepRecordEntity = SleepRecordEntity(
+        id = id,
+        babyId = "baby",
+        type = type,
+        startedAt = startedAt,
+        endedAt = endedAt,
+        source = RecordSource.TIMER,
+        note = null,
+        isDeleted = false,
+        createdAt = startedAt,
+        updatedAt = endedAt ?: startedAt,
+        syncState = SyncState.PENDING
+    )
+
+    @Test
+    fun daylightSavingBoundaryUsesLocalMidnight() {
+        val newYork = ZoneId.of("America/New_York")
+        val start = LocalDateTime.of(2026, 3, 8, 0, 0).atZone(newYork).toInstant().toEpochMilli()
+        val end = LocalDateTime.of(2026, 3, 8, 4, 0).atZone(newYork).toInstant().toEpochMilli()
+        val record = recordAt("dst", start, end)
+
+        assertEquals(
+            listOf("dst"),
+            recordsForDay(listOf(record), LocalDate.of(2026, 3, 8), newYork).map { it.id }
+        )
+        assertTrue(recordsForDay(listOf(record), LocalDate.of(2026, 3, 7), newYork).isEmpty())
+        assertEquals(setOf(LocalDate.of(2026, 3, 8)), daysWithRecords(listOf(record), newYork))
+    }
+
     @Test
     fun overnightRecordAppearsOnBothDays() {
         val overnight = record(

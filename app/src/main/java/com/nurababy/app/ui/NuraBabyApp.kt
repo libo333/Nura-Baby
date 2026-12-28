@@ -1,5 +1,9 @@
 package com.nurababy.app.ui
 
+import android.Manifest
+import android.os.Build
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Arrangement
@@ -45,6 +49,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
@@ -57,6 +62,7 @@ import com.nurababy.app.R
 import com.nurababy.app.data.BabyEntity
 import com.nurababy.app.data.SleepRecordEntity
 import com.nurababy.app.data.SleepType
+import com.nurababy.app.notification.SleepTimerNotifier
 import java.time.DateTimeException
 import java.time.LocalDate
 import java.time.LocalDateTime
@@ -82,6 +88,21 @@ fun NuraBabyApp(viewModel: MainViewModel) {
     var isForeground by remember { mutableStateOf(false) }
     val activeRecord = state.records.firstOrNull { it.endedAt == null }
     val lifecycleOwner = LocalLifecycleOwner.current
+    val context = LocalContext.current
+    var canPostNotifications by remember {
+        mutableStateOf(SleepTimerNotifier.canPostNotifications(context))
+    }
+    val notificationPermissionLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.RequestPermission()
+    ) { granted -> canPostNotifications = granted }
+    val requestNotificationPermission = {
+        if (!canPostNotifications && Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            notificationPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+        }
+    }
+    LaunchedEffect(activeRecord?.id, canPostNotifications) {
+        SleepTimerNotifier.sync(context, activeRecord, state.baby?.name)
+    }
 
     DisposableEffect(lifecycleOwner) {
         val observer = LifecycleEventObserver { _, event ->
@@ -174,9 +195,15 @@ fun NuraBabyApp(viewModel: MainViewModel) {
                     records = state.records,
                     activeRecord = activeRecord,
                     now = now,
-                    onStartSleep = { viewModel.startSleep(checkNotNull(state.baby).id) },
+                    onStartSleep = {
+                        requestNotificationPermission()
+                        viewModel.startSleep(checkNotNull(state.baby).id)
+                    },
                     onEndSleep = { viewModel.endSleep() },
-                    onStartNightWake = { viewModel.startNightWake(checkNotNull(state.baby).id) },
+                    onStartNightWake = {
+                        requestNotificationPermission()
+                        viewModel.startNightWake(checkNotNull(state.baby).id)
+                    },
                     onAddManual = { showSleepEditor = true }
                 )
             }
