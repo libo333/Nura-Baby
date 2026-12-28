@@ -4,7 +4,7 @@ Android 婴儿睡眠与育儿 App（Kotlin + Jetpack Compose + Room）。产品�
 `docs/开发文档.md`，埋点与充值推送的接口契约见 `docs/APPdata数据后台埋点接口对接文档.md`，
 竞品（Napper）分析资料见 `docs/Napper _20261224-1209.docx`。
 
-当前状态：**P0 本地睡眠记录里程碑已完成**，第 2 阶段"睡眠核心补全"、第 3 阶段"预测与趋势"主体、第 4 阶段的喂养/护理记录已完成；已按接口契约接入埋点客户端（`install / register / active`），尚未接入 Google 登录与云同步。
+当前状态：**P0 本地睡眠记录里程碑已完成**，第 2 阶段"睡眠核心补全"、第 3 阶段"预测与趋势"主体、第 4 阶段的喂养/护理记录已完成；已按接口契约接入埋点客户端（`install / register / active`）与 Google 登录（Credential Manager），尚未接入云同步。
 
 ## 已实现（P0）
 
@@ -49,6 +49,14 @@ Android 婴儿睡眠与育儿 App（Kotlin + Jetpack Compose + Room）。产品�
 - Track Key 不进仓库：在 `local.properties` 写 `stats.track.key=<32位 key>`，或设环境变量 `NURA_STATS_TRACK_KEY`，构建时写入 `BuildConfig.STATS_TRACK_KEY`；**key 为空时客户端跳过一切上报**
 - Manifest 新增 `INTERNET` 权限（P0 阶段"零权限离线"到此结束）与 `android:name=".NuraApplication"`
 
+## 已实现（Google 登录 · 文档 8）
+
+- `auth/` 模块：`GoogleAuthClient`（Credential Manager + `GetGoogleIdOption`，取 Google 账号唯一 id 作为 `uid`，异常分为 成功 / 取消 / 失败）；`SessionStore`（SharedPreferences 存 `uid` + 显示名 + 已上报 `register` 的 uid 集合）；`RegistrationRules`（**同一 uid 只报一次 `register`**、空 uid 永不报）
+- Profile 页（Baby tab）新增「Google account」卡片：未登录显示 **Sign in with Google**，已登录显示 `Signed in as …` + **Sign out**；登录完全可选，未登录时记录照常保存在本机
+- 与埋点联动（文档 9.3 / 17.9）：登录成功后首次见到的 uid 上报 `register`（`name` 取 Google 显示名）并立刻补一条带 uid 的 `active`；之后每次 `active` 的 uid 来自 `SessionStore`，**退出登录后自动回到 `""`**
+- 云同步与"登录后合并/新建云端档案"（文档 8.3）在云同步落地时实现；当前登录仅存会话与埋点身份
+- 配置：`local.properties` 写 `google.web.client.id=<Web 客户端 ID>`（或环境变量 `NURA_GOOGLE_WEB_CLIENT_ID`）→ `BuildConfig.GOOGLE_WEB_CLIENT_ID`；**未配置时登录按钮禁用并提示**
+
 ## 构建与测试
 
 环境要求：JDK 17、Android SDK（`compileSdk / targetSdk 36`，`minSdk 26`）、Gradle wrapper 自带。
@@ -72,6 +80,7 @@ app/src/main/java/com/nurababy/app/
 ├── MainActivity.kt
 ├── NuraApplication.kt
 ├── analytics/       # 埋点客户端（install / register / active，不采集设备标识）
+├── auth/            # Google 登录（Credential Manager）、会话存储、register 上报规则
 ├── data/            # Room entities / DAO / 数据库与迁移 / 仓储 / 校验 / 领域错误
 ├── notification/    # 计时持久通知与通知动作广播接收器
 ├── prediction/      # 唤醒窗口规则引擎（可回归测试，无 Android 依赖）
@@ -85,5 +94,5 @@ app/schemas/         # Room schema JSON（2/3 由 Room 导出；1.json 依据 v1
 
 - 预测细化：趋势页日历模式、预测反馈"不准"、可解释依据的展开查看
 - 第 4 阶段剩余：云端同步、照护者共享、白噪音、数据导出（需先定接口契约）
-- 账号与数据：Google 登录、云同步（埋点客户端已就绪：登录后需调用 `trackRegister` 并给 `active` 传 uid）
+- 账号与数据：云同步与冲突处理（文档 17.4）、登录后合并/新建云端档案（8.3）、账号删除（8.1）、服务端登录令牌校验（8.4）
 - 订阅与上架：Play Billing、隐私政策、Data Safety、本地化

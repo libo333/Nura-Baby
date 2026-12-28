@@ -1,5 +1,6 @@
 package com.nurababy.app.ui
 
+import android.content.Context
 import android.database.sqlite.SQLiteException
 import android.util.Log
 import androidx.annotation.StringRes
@@ -7,6 +8,11 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
 import com.nurababy.app.R
+import com.nurababy.app.analytics.AnalyticsTracker
+import com.nurababy.app.auth.GoogleAuthClient
+import com.nurababy.app.auth.GoogleSignInResult
+import com.nurababy.app.auth.SessionStore
+import com.nurababy.app.auth.StoredAccount
 import com.nurababy.app.data.AppException
 import com.nurababy.app.data.BabyEntity
 import com.nurababy.app.data.CareRecordEntity
@@ -40,10 +46,28 @@ data class UiMessage(
     val undoCareId: String? = null
 )
 
+/** Signed-in Google account shown on the profile screen. */
+data class AccountState(
+    val uid: String? = null,
+    val displayName: String? = null
+) {
+    val isSignedIn: Boolean get() = !uid.isNullOrBlank()
+}
+
 class MainViewModel(
     private val repository: SleepRepository,
-    private val careRepository: CareRepository
+    private val careRepository: CareRepository,
+    private val sessionStore: SessionStore,
+    private val authClient: GoogleAuthClient
 ) : ViewModel() {
+    /** Sign-in is only offered when a server client id was configured for this build. */
+    val isSignInAvailable: Boolean get() = authClient.isConfigured
+
+    private val _account = MutableStateFlow(
+        sessionStore.currentAccount()?.toAccountState() ?: AccountState()
+    )
+    val account: StateFlow<AccountState> = _account
+
     val uiState: StateFlow<HomeUiState> =
         combine(
             repository.observeBaby(),
@@ -121,6 +145,35 @@ class MainViewModel(
         careRepository.restoreCare(id)
     }
 
+    /** Google sign-in is optional; local records keep working without an account (doc 8.3). */
+    fun signIn(context: Context) {
+        viewModelScope.launch {
+            when (val result = authClient.signIn(context)) {
+                is GoogleSignInResult.Success -> {
+                    sessionStore.saveAccount(result.uid, result.displayName)
+                    if (sessionStore.markRegistered(result.uid)) {
+                        AnalyticsTracker.trackRegister(context, result.uid, result.displayName.orEmpty())
+                    }
+                    // Contract 3.2: right after register, send one more active carrying the uid.
+                    AnalyticsTracker.trackActive(context)
+                    _account.value = AccountState(uid = result.uid, displayName = result.displayName)
+                }
+                GoogleSignInResult.Cancelled -> Unit
+                is GoogleSignInResult.Failed -> {
+                    _message.value = UiMessage(R.string.error_sign_in_failed)
+                }
+            }
+        }
+    }
+
+    fun signOut() {
+        sessionStore.clearAccount()
+        _account.value = AccountState()
+    }
+
+    private fun StoredAccount.toAccountState(): AccountState =
+        AccountState(uid = uid, displayName = displayName)
+
     private fun launchAction(
         onSuccess: (() -> Unit)? = null,
         action: suspend () -> Unit
@@ -146,13 +199,17 @@ class MainViewModel(
 
     class Factory(
         private val repository: SleepRepository,
-        private val careRepository: CareRepository
+        private val careRepository: CareRepository,
+        private val sessionStore: SessionStore,
+        private val authClient: GoogleAuthClient
     ) : ViewModelProvider.Factory {
         override fun <T : ViewModel> create(modelClass: Class<T>): T {
             if (!modelClass.isAssignableFrom(MainViewModel::class.java)) {
                 throw IllegalArgumentException("Unknown ViewModel class: ${modelClass.name}")
             }
-            return requireNotNull(modelClass.cast(MainViewModel(repository, careRepository)))
+            return requireNotNull(
+                modelClass.cast(MainViewModel(repository, careRepository, sessionStore, authClient))
+            )
         }
     }
 }

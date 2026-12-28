@@ -7,17 +7,17 @@ plugins {
     id("org.jetbrains.kotlin.kapt")
 }
 
-// Track key comes from local.properties (not committed) or the NURA_STATS_TRACK_KEY env variable.
-val statsTrackKey: String = run {
-    val properties = Properties()
+// Secrets come from local.properties (not committed) or environment variables.
+val localProperties = Properties().apply {
     val file = rootProject.file("local.properties")
     if (file.exists()) {
-        file.inputStream().use { properties.load(it) }
+        file.inputStream().use { load(it) }
     }
-    properties.getProperty("stats.track.key")
-        ?: System.getenv("NURA_STATS_TRACK_KEY")
-        ?: ""
 }
+val statsTrackKey: String =
+    localProperties.getProperty("stats.track.key") ?: System.getenv("NURA_STATS_TRACK_KEY") ?: ""
+val googleWebClientId: String =
+    localProperties.getProperty("google.web.client.id") ?: System.getenv("NURA_GOOGLE_WEB_CLIENT_ID") ?: ""
 
 android {
     namespace = "com.nurababy.app"
@@ -31,6 +31,7 @@ android {
         versionName = "0.1.0"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         buildConfigField("String", "STATS_TRACK_KEY", "\"$statsTrackKey\"")
+        buildConfigField("String", "GOOGLE_WEB_CLIENT_ID", "\"$googleWebClientId\"")
     }
 
     buildFeatures {
@@ -78,6 +79,9 @@ dependencies {
     implementation("androidx.room:room-ktx:2.8.4")
     implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.10.2")
     implementation("com.squareup.okhttp3:okhttp:4.12.0")
+    implementation("androidx.credentials:credentials:1.5.0")
+    implementation("androidx.credentials:credentials-play-services-auth:1.5.0")
+    implementation("com.google.android.libraries.identity.googleid:googleid:1.1.1")
     kapt("androidx.room:room-compiler:2.8.4")
 
     debugImplementation("androidx.compose.ui:ui-tooling")

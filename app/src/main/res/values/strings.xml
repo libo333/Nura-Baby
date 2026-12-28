@@ -111,4 +111,12 @@
     <string name="care_note_label">Note (optional)</string>
     <string name="error_care_time_in_future">Time cannot be in the future.</string>
     <string name="error_care_value_invalid">Amount must be zero or greater.</string>
+    <string name="account_title">Google account</string>
+    <string name="account_signed_out_note">Not signed in. Records stay on this device and sign-in is optional.</string>
+    <string name="account_signed_in_as">Signed in as %1$s</string>
+    <string name="account_cloud_note">Cloud sync is not available yet. Your records stay on this device.</string>
+    <string name="sign_in_with_google">Sign in with Google</string>
+    <string name="sign_out">Sign out</string>
+    <string name="account_sign_in_unavailable">Google sign-in is not configured in this build.</string>
+    <string name="error_sign_in_failed">Google sign-in failed. Please try again.</string>
 </resources>

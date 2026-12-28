@@ -3,6 +3,7 @@ package com.nurababy.app.analytics
 import android.content.Context
 import android.util.Log
 import com.nurababy.app.BuildConfig
+import com.nurababy.app.auth.SessionStore
 import java.util.UUID
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -38,13 +39,17 @@ object AnalyticsTracker {
         }
     }
 
-    /** Cold start and every return to the foreground; [uid] stays empty while not signed in. */
-    fun trackActive(context: Context, uid: String = "") {
+    /**
+     * Cold start and every return to the foreground. The uid comes from the signed-in account
+     * and is an empty string while signed out (development doc 9.3 / 17.9).
+     */
+    fun trackActive(context: Context) {
         if (!trackingEnabled()) return
         val appContext = context.applicationContext
         scope.launch {
             runCatching {
                 val aid = AidStore(appContext).getOrCreate() ?: return@launch
+                val uid = SessionStore(appContext).currentAccount()?.uid.orEmpty()
                 send(aid.aid, AnalyticsEvent.ACTIVE, uid, name = "")
             }.onFailure { Log.w(TAG, "Analytics active event failed", it) }
         }

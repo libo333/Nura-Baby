@@ -95,6 +95,7 @@ private enum class AppTab(val label: Int) {
 fun NuraBabyApp(viewModel: MainViewModel) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
     val message by viewModel.message.collectAsStateWithLifecycle()
+    val account by viewModel.account.collectAsStateWithLifecycle()
     val snackbarHostState = remember { SnackbarHostState() }
     var selectedTab by remember { mutableStateOf(AppTab.TODAY) }
     var showBabyEditor by remember { mutableStateOf(false) }
@@ -224,6 +225,10 @@ fun NuraBabyApp(viewModel: MainViewModel) {
                 selectedTab == AppTab.PROFILE -> ProfileScreen(
                     modifier = Modifier.padding(padding),
                     baby = checkNotNull(state.baby),
+                    account = account,
+                    signInAvailable = viewModel.isSignInAvailable,
+                    onSignIn = { viewModel.signIn(context) },
+                    onSignOut = { viewModel.signOut() },
                     onEdit = { showBabyEditor = true }
                 )
 
@@ -577,9 +582,17 @@ private fun SleepRecordCard(
 }
 
 @Composable
-private fun ProfileScreen(modifier: Modifier, baby: BabyEntity, onEdit: () -> Unit) {
+private fun ProfileScreen(
+    modifier: Modifier,
+    baby: BabyEntity,
+    account: AccountState,
+    signInAvailable: Boolean,
+    onSignIn: () -> Unit,
+    onSignOut: () -> Unit,
+    onEdit: () -> Unit
+) {
     Column(
-        modifier = modifier.fillMaxSize().padding(20.dp),
+        modifier = modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(20.dp),
         verticalArrangement = Arrangement.spacedBy(16.dp)
     ) {
         Text(stringResource(R.string.baby_profile), style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.SemiBold)
@@ -595,6 +608,56 @@ private fun ProfileScreen(modifier: Modifier, baby: BabyEntity, onEdit: () -> Un
             modifier = Modifier.fillMaxWidth().heightIn(min = 56.dp)
         ) {
             Text(stringResource(R.string.edit_profile))
+        }
+        Card(modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(20.dp)) {
+            Column(Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                Text(
+                    text = stringResource(R.string.account_title),
+                    style = MaterialTheme.typography.titleMedium
+                )
+                if (account.isSignedIn) {
+                    Text(
+                        text = stringResource(
+                            R.string.account_signed_in_as,
+                            account.displayName?.takeIf { it.isNotBlank() } ?: account.uid.orEmpty()
+                        ),
+                        style = MaterialTheme.typography.bodyMedium
+                    )
+                    Text(
+                        text = stringResource(R.string.account_cloud_note),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                } else {
+                    Text(
+                        text = stringResource(R.string.account_signed_out_note),
+                        style = MaterialTheme.typography.bodyMedium
+                    )
+                }
+            }
+        }
+        if (account.isSignedIn) {
+            OutlinedButton(
+                onClick = onSignOut,
+                modifier = Modifier.fillMaxWidth().heightIn(min = 56.dp)
+            ) {
+                Text(stringResource(R.string.sign_out))
+            }
+        } else {
+            Button(
+                onClick = onSignIn,
+                enabled = signInAvailable,
+                modifier = Modifier.fillMaxWidth().heightIn(min = 56.dp)
+            ) {
+                Text(stringResource(R.string.sign_in_with_google))
+            }
+            if (!signInAvailable) {
+                Text(
+                    text = stringResource(R.string.account_sign_in_unavailable),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
         }
         Text(stringResource(R.string.local_storage_note), style = MaterialTheme.typography.bodySmall)
     }
