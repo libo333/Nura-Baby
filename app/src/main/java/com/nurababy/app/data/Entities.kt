@@ -31,6 +31,23 @@ enum class RecordSource { TIMER, MANUAL, SYNC }
 
 enum class SyncState { PENDING, SYNCED, FAILED }
 
+enum class CareType {
+    FEEDING,
+    DIAPER,
+    SOLID_FOOD,
+    TEMPERATURE,
+    MEDICATION;
+
+    /** Default unit suggested in the editor; empty when the type has no natural unit. */
+    fun defaultUnit(): String = when (this) {
+        FEEDING -> "ml"
+        DIAPER -> ""
+        SOLID_FOOD -> "g"
+        TEMPERATURE -> "°C"
+        MEDICATION -> "mg"
+    }
+}
+
 @Entity(tableName = "baby_profile")
 data class BabyEntity(
     @PrimaryKey val id: String,
@@ -52,6 +69,23 @@ data class SleepRecordEntity(
     val startedAt: Long,
     val endedAt: Long?,
     val source: RecordSource,
+    val note: String?,
+    val isDeleted: Boolean,
+    val createdAt: Long,
+    val updatedAt: Long,
+    val syncState: SyncState
+)
+
+/** Feeding and care records (development doc 6.3). */
+@Entity(tableName = "care_record")
+data class CareRecordEntity(
+    @PrimaryKey val id: String,
+    val babyId: String,
+    val type: CareType,
+    val startedAt: Long,
+    val endedAt: Long?,
+    val value: Double?,
+    val unit: String?,
     val note: String?,
     val isDeleted: Boolean,
     val createdAt: Long,

@@ -72,6 +72,60 @@ class AppDatabaseMigrationTest {
         db.close()
     }
 
+    @Test
+    fun migrate2To3CreatesTheCareRecordTable() {
+        helper.createDatabase(TEST_DATABASE, 2).use { db ->
+            db.execSQL(
+                "INSERT INTO baby_profile (`id`, `ownerUid`, `name`, `birthDate`, `sex`, " +
+                    "`profileImageUrl`, `createdAt`, `updatedAt`, `deletedAt`) " +
+                    "VALUES ('baby-1', '', 'Nora', '2026-01-01', 'UNSPECIFIED', NULL, 1, 1, NULL)"
+            )
+        }
+
+        val db = helper.runMigrationsAndValidate(
+            TEST_DATABASE,
+            3,
+            true,
+            AppDatabase.MIGRATION_2_3
+        )
+        db.execSQL(
+            "INSERT INTO care_record (`id`, `babyId`, `type`, `startedAt`, `endedAt`, `value`, " +
+                "`unit`, `note`, `isDeleted`, `createdAt`, `updatedAt`, `syncState`) " +
+                "VALUES ('care-1', 'baby-1', 'FEEDING', 1000, 1000, 120.0, 'ml', NULL, 0, 1, 1, 'PENDING')"
+        )
+        db.query("SELECT `type`, `value`, `unit` FROM care_record WHERE `id` = 'care-1'").use { cursor ->
+            assertTrue(cursor.moveToFirst())
+            assertEquals("FEEDING", cursor.getString(0))
+            assertEquals(120.0, cursor.getDouble(1), 0.001)
+            assertEquals("ml", cursor.getString(2))
+        }
+        db.close()
+    }
+
+    @Test
+    fun migrate1To3RunsEveryMigration() {
+        helper.createDatabase(TEST_DATABASE, 1).use { db ->
+            db.execSQL(
+                "INSERT INTO baby_profile (`id`, `name`, `birthDate`, `createdAt`, `updatedAt`) " +
+                    "VALUES ('baby-1', 'Nora', '2026-01-01', 1, 1)"
+            )
+        }
+
+        val db = helper.runMigrationsAndValidate(
+            TEST_DATABASE,
+            3,
+            true,
+            AppDatabase.MIGRATION_1_2,
+            AppDatabase.MIGRATION_2_3
+        )
+        db.query(
+            "SELECT name FROM sqlite_master WHERE type = 'table' AND name = 'care_record'"
+        ).use { cursor ->
+            assertTrue(cursor.moveToFirst())
+        }
+        db.close()
+    }
+
     private fun epochMillis(hour: Int, dayOffset: Long = 0): Long =
         LocalDateTime.of(2026, 6, 1, hour, 0)
             .plusDays(dayOffset)

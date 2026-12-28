@@ -1,5 +1,6 @@
 package com.nurababy.app.ui
 
+import com.nurababy.app.data.CareRecordEntity
 import com.nurababy.app.data.SleepRecordEntity
 import java.time.Instant
 import java.time.LocalDate
@@ -44,6 +45,12 @@ fun daysWithRecords(
 }
 
 private const val MAX_DAYS_PER_RECORD = 400
+
+fun careRecordsForDay(
+    records: List<CareRecordEntity>,
+    day: LocalDate,
+    zone: ZoneId = ZoneId.systemDefault()
+): List<CareRecordEntity> = records.filter { it.startedAt.toLocalDate(zone) == day }
 
 /** Calendar rows for [month], Monday first. Cells outside the month are null. */
 fun monthRows(month: YearMonth): List<List<LocalDate?>> {

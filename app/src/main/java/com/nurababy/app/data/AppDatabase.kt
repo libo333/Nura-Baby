@@ -8,13 +8,14 @@ import androidx.room.migration.Migration
 import androidx.sqlite.db.SupportSQLiteDatabase
 
 @Database(
-    entities = [BabyEntity::class, SleepRecordEntity::class],
-    version = 2,
+    entities = [BabyEntity::class, SleepRecordEntity::class, CareRecordEntity::class],
+    version = 3,
     exportSchema = true
 )
 abstract class AppDatabase : RoomDatabase() {
     abstract fun babyDao(): BabyDao
     abstract fun sleepRecordDao(): SleepRecordDao
+    abstract fun careRecordDao(): CareRecordDao
 
     companion object {
         /**
@@ -47,6 +48,19 @@ abstract class AppDatabase : RoomDatabase() {
             }
         }
 
+        /** Adds the feeding and care record table (development doc 6.3). */
+        val MIGRATION_2_3 = object : Migration(2, 3) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL(
+                    "CREATE TABLE IF NOT EXISTS `care_record` (" +
+                        "`id` TEXT NOT NULL, `babyId` TEXT NOT NULL, `type` TEXT NOT NULL, " +
+                        "`startedAt` INTEGER NOT NULL, `endedAt` INTEGER, `value` REAL, `unit` TEXT, " +
+                        "`note` TEXT, `isDeleted` INTEGER NOT NULL, `createdAt` INTEGER NOT NULL, " +
+                        "`updatedAt` INTEGER NOT NULL, `syncState` TEXT NOT NULL, PRIMARY KEY(`id`))"
+                )
+            }
+        }
+
         @Volatile
         private var instance: AppDatabase? = null
 
@@ -56,7 +70,7 @@ abstract class AppDatabase : RoomDatabase() {
                     context.applicationContext,
                     AppDatabase::class.java,
                     "nura_baby.db"
-                ).addMigrations(MIGRATION_1_2)
+                ).addMigrations(MIGRATION_1_2, MIGRATION_2_3)
                     .build()
                     .also { instance = it }
             }

@@ -94,4 +94,21 @@
     <string name="trends_night_wake_count">Night wakes: %1$d</string>
     <string name="trends_sleep_per_day">Sleep per day</string>
     <string name="trends_empty">No sleep data in this period yet.</string>
+    <string name="quick_feeding">Feeding</string>
+    <string name="quick_care">Care</string>
+    <string name="care_today_title">Feeding &amp; care today</string>
+    <string name="care_empty_today">No feeding or care records today.</string>
+    <string name="delete_care_done">Care record deleted.</string>
+    <string name="care_type_feeding">Feeding</string>
+    <string name="care_type_diaper">Diaper</string>
+    <string name="care_type_solid_food">Solids</string>
+    <string name="care_type_temperature">Temperature</string>
+    <string name="care_type_medication">Medicine</string>
+    <string name="care_editor_title">Add feeding or care</string>
+    <string name="care_time_label">Time (YYYY-MM-DD HH:mm)</string>
+    <string name="care_value_label">Amount (optional)</string>
+    <string name="care_unit_label">Unit</string>
+    <string name="care_note_label">Note (optional)</string>
+    <string name="error_care_time_in_future">Time cannot be in the future.</string>
+    <string name="error_care_value_invalid">Amount must be zero or greater.</string>
 </resources>

@@ -19,4 +19,6 @@ fun AppError.messageRes(): Int = when (this) {
     AppError.RECORD_IS_RUNNING -> R.string.error_record_is_running
     AppError.CLOCK_BEFORE_START -> R.string.error_clock_before_start
     AppError.WAKE_ALREADY_RUNNING -> R.string.error_wake_already_running
+    AppError.CARE_TIME_IN_FUTURE -> R.string.error_care_time_in_future
+    AppError.CARE_VALUE_INVALID -> R.string.error_care_value_invalid
 }

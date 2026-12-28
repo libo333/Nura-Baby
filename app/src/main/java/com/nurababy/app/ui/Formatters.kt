@@ -61,3 +61,7 @@ fun babyAgeLabel(birthDate: String, today: LocalDate = LocalDate.now()): String 
         else -> "${age.days.coerceAtLeast(0)} days"
     }
 }
+
+/** Formats a care amount without a trailing ".0" for whole numbers (120.0 -> "120"). */
+fun formatCareValue(value: Double): String =
+    if (value == value.toLong().toDouble()) value.toLong().toString() else value.toString()

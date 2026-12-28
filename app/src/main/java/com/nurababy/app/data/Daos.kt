@@ -45,3 +45,24 @@ interface SleepRecordDao {
     )
     suspend fun setDeleted(id: String, deleted: Boolean, updatedAt: Long)
 }
+
+@Dao
+interface CareRecordDao {
+    @Query("SELECT * FROM care_record WHERE isDeleted = 0 ORDER BY startedAt DESC")
+    fun observeAll(): Flow<List<CareRecordEntity>>
+
+    @Query("SELECT * FROM care_record WHERE id = :id LIMIT 1")
+    suspend fun getById(id: String): CareRecordEntity?
+
+    @Insert
+    suspend fun insert(record: CareRecordEntity)
+
+    @Update
+    suspend fun update(record: CareRecordEntity)
+
+    @Query(
+        "UPDATE care_record SET isDeleted = :deleted, syncState = 'PENDING', updatedAt = :updatedAt " +
+            "WHERE id = :id"
+    )
+    suspend fun setDeleted(id: String, deleted: Boolean, updatedAt: Long)
+}

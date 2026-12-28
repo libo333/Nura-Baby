@@ -9,6 +9,9 @@ import androidx.lifecycle.viewModelScope
 import com.nurababy.app.R
 import com.nurababy.app.data.AppException
 import com.nurababy.app.data.BabyEntity
+import com.nurababy.app.data.CareRecordEntity
+import com.nurababy.app.data.CareRepository
+import com.nurababy.app.data.CareType
 import com.nurababy.app.data.SleepRecordEntity
 import com.nurababy.app.data.SleepRepository
 import java.time.LocalDate
@@ -23,22 +26,36 @@ import kotlinx.coroutines.launch
 data class HomeUiState(
     val baby: BabyEntity? = null,
     val records: List<SleepRecordEntity> = emptyList(),
+    val careRecords: List<CareRecordEntity> = emptyList(),
     val isLoading: Boolean = true
 )
 
 /**
- * A one-shot message for the snackbar. [undoRecordId] is set when the action can be reverted,
- * so the UI can offer an "Undo" action that restores the record.
+ * A one-shot message for the snackbar. [undoRecordId] / [undoCareId] are set when the action can
+ * be reverted, so the UI can offer an "Undo" action that restores the record.
  */
 data class UiMessage(
     @param:StringRes val textRes: Int,
-    val undoRecordId: String? = null
+    val undoRecordId: String? = null,
+    val undoCareId: String? = null
 )
 
-class MainViewModel(private val repository: SleepRepository) : ViewModel() {
+class MainViewModel(
+    private val repository: SleepRepository,
+    private val careRepository: CareRepository
+) : ViewModel() {
     val uiState: StateFlow<HomeUiState> =
-        combine(repository.observeBaby(), repository.observeRecords()) { baby, records ->
-            HomeUiState(baby = baby, records = records, isLoading = false)
+        combine(
+            repository.observeBaby(),
+            repository.observeRecords(),
+            careRepository.observeRecords()
+        ) { baby, records, careRecords ->
+            HomeUiState(
+                baby = baby,
+                records = records,
+                careRecords = careRecords,
+                isLoading = false
+            )
         }.stateIn(
             scope = viewModelScope,
             started = SharingStarted.WhileSubscribed(5_000),
@@ -83,6 +100,27 @@ class MainViewModel(private val repository: SleepRepository) : ViewModel() {
         repository.restoreSleep(id)
     }
 
+    fun addCare(
+        babyId: String,
+        type: CareType,
+        at: Long,
+        value: Double?,
+        unit: String?,
+        note: String?
+    ) = launchAction {
+        careRepository.addCare(babyId, type, at, value, unit, note)
+    }
+
+    fun deleteCare(id: String) = launchAction(
+        onSuccess = { _message.value = UiMessage(R.string.delete_care_done, undoCareId = id) }
+    ) {
+        careRepository.deleteCare(id)
+    }
+
+    fun restoreCare(id: String) = launchAction {
+        careRepository.restoreCare(id)
+    }
+
     private fun launchAction(
         onSuccess: (() -> Unit)? = null,
         action: suspend () -> Unit
@@ -106,12 +144,15 @@ class MainViewModel(private val repository: SleepRepository) : ViewModel() {
         }
     }
 
-    class Factory(private val repository: SleepRepository) : ViewModelProvider.Factory {
+    class Factory(
+        private val repository: SleepRepository,
+        private val careRepository: CareRepository
+    ) : ViewModelProvider.Factory {
         override fun <T : ViewModel> create(modelClass: Class<T>): T {
             if (!modelClass.isAssignableFrom(MainViewModel::class.java)) {
                 throw IllegalArgumentException("Unknown ViewModel class: ${modelClass.name}")
             }
-            return requireNotNull(modelClass.cast(MainViewModel(repository)))
+            return requireNotNull(modelClass.cast(MainViewModel(repository, careRepository)))
         }
     }
 }
