@@ -16,7 +16,8 @@ enum class AppError {
     NO_RUNNING_TIMER,
     RECORD_NOT_FOUND,
     RECORD_IS_RUNNING,
-    CLOCK_BEFORE_START
+    CLOCK_BEFORE_START,
+    WAKE_ALREADY_RUNNING
 }
 
 class AppException(val error: AppError) : IllegalArgumentException(error.name)

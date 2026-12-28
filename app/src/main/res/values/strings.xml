@@ -54,5 +54,17 @@
     <string name="error_record_is_running">A running sleep timer cannot be edited or deleted.</string>
     <string name="error_clock_before_start">The device clock changed. End time must be after start time.</string>
     <string name="error_local_save_failed">Could not save locally. Please try again.</string>
+    <string name="error_wake_already_running">A night wake is already being recorded.</string>
     <string name="error_unknown">This action could not be completed.</string>
+    <string name="awake_at_night">Awake at night</string>
+    <string name="night_wake">Night wake</string>
+    <string name="back_to_sleep">Back to sleep</string>
+    <string name="sleep_type_nap">Nap</string>
+    <string name="sleep_type_night_sleep">Night sleep</string>
+    <string name="sleep_type_night_wake">Night wake</string>
+    <string name="calendar_previous_month">Prev</string>
+    <string name="calendar_next_month">Next</string>
+    <string name="calendar_show_all_days">Show all days</string>
+    <string name="calendar_day_with_records">%1$s, has sleep records</string>
+    <string name="records_empty_for_day">No records for this day.</string>
 </resources>

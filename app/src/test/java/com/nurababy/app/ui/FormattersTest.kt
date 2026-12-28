@@ -13,11 +13,16 @@ import org.junit.Test
 
 class FormattersTest {
 
-    private fun sleepRecord(id: String, startedAt: Long, endedAt: Long?): SleepRecordEntity =
+    private fun sleepRecord(
+        id: String,
+        startedAt: Long,
+        endedAt: Long?,
+        type: SleepType = SleepType.NAP
+    ): SleepRecordEntity =
         SleepRecordEntity(
             id = id,
             babyId = "baby",
-            type = SleepType.NAP,
+            type = type,
             startedAt = startedAt,
             endedAt = endedAt,
             source = RecordSource.MANUAL,
@@ -138,6 +143,35 @@ class FormattersTest {
             )
 
             assertEquals(2 * 60 * 60 * 1_000L, calculateTodaySleep(listOf(overnight), now))
+        }
+    }
+
+    @Test
+    fun nightWakePeriodsAreNotCountedAsSleep() {
+        withDefaultTimeZone("UTC") { zone ->
+            val todayStart = LocalDate.now(zone).atStartOfDay(zone).toInstant().toEpochMilli()
+            val nightSleep = sleepRecord(
+                id = "night",
+                startedAt = todayStart,
+                endedAt = todayStart + 120 * 60 * 1_000,
+                type = SleepType.NIGHT_SLEEP
+            )
+            val nightWake = sleepRecord(
+                id = "wake",
+                startedAt = todayStart + 120 * 60 * 1_000,
+                endedAt = todayStart + 180 * 60 * 1_000,
+                type = SleepType.NIGHT_WAKE
+            )
+            val nap = sleepRecord(
+                id = "nap",
+                startedAt = todayStart + 240 * 60 * 1_000,
+                endedAt = todayStart + 300 * 60 * 1_000
+            )
+
+            assertEquals(
+                180 * 60 * 1_000L,
+                calculateTodaySleep(listOf(nightSleep, nightWake, nap), todayStart + 8 * 60 * 60 * 1_000)
+            )
         }
     }
 

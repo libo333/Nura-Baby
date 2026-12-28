@@ -1,6 +1,7 @@
 package com.nurababy.app.ui
 
 import com.nurababy.app.data.SleepRecordEntity
+import com.nurababy.app.data.SleepType
 import java.time.Instant
 import java.time.LocalDate
 import java.time.LocalDateTime
@@ -25,6 +26,9 @@ fun Long.toDateLabel(): String =
     Instant.ofEpochMilli(this).atZone(ZoneId.systemDefault())
         .format(DateTimeFormatter.ofLocalizedDate(FormatStyle.MEDIUM).withLocale(Locale.getDefault()))
 
+fun LocalDate.toDateLabel(): String =
+    format(DateTimeFormatter.ofLocalizedDate(FormatStyle.MEDIUM).withLocale(Locale.getDefault()))
+
 fun formatBirthDate(birthDate: String): String =
     LocalDate.parse(birthDate)
         .format(DateTimeFormatter.ofLocalizedDate(FormatStyle.MEDIUM).withLocale(Locale.getDefault()))
@@ -41,10 +45,12 @@ fun calculateTodaySleep(records: List<SleepRecordEntity>, now: Long): Long {
     val today = Instant.ofEpochMilli(now).atZone(zone).toLocalDate()
     val todayStart = today.atStartOfDay(zone).toInstant().toEpochMilli()
     val tomorrowStart = today.plusDays(1).atStartOfDay(zone).toInstant().toEpochMilli()
-    return records.sumOf { record ->
-        val end = record.endedAt ?: now
-        (minOf(end, tomorrowStart) - maxOf(record.startedAt, todayStart)).coerceAtLeast(0)
-    }
+    return records
+        .filter { it.type != SleepType.NIGHT_WAKE }
+        .sumOf { record ->
+            val end = record.endedAt ?: now
+            (minOf(end, tomorrowStart) - maxOf(record.startedAt, todayStart)).coerceAtLeast(0)
+        }
 }
 
 fun babyAgeLabel(birthDate: String, today: LocalDate = LocalDate.now()): String {

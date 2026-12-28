@@ -64,6 +64,10 @@ class MainViewModel(private val repository: SleepRepository) : ViewModel() {
         repository.endSleep()
     }
 
+    fun startNightWake(babyId: String) = launchAction {
+        repository.startNightWake(babyId)
+    }
+
     fun saveSleep(babyId: String, id: String?, startedAt: Long, endedAt: Long) =
         launchAction {
             repository.saveManualSleep(babyId, id, startedAt, endedAt)

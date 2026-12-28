@@ -18,4 +18,5 @@ fun AppError.messageRes(): Int = when (this) {
     AppError.RECORD_NOT_FOUND -> R.string.error_record_not_found
     AppError.RECORD_IS_RUNNING -> R.string.error_record_is_running
     AppError.CLOCK_BEFORE_START -> R.string.error_clock_before_start
+    AppError.WAKE_ALREADY_RUNNING -> R.string.error_wake_already_running
 }

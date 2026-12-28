@@ -41,8 +41,14 @@ class SleepRepository(private val database: AppDatabase) {
     suspend fun startSleep(babyId: String) {
         database.withTransaction {
             if (babyDao.getBaby()?.id != babyId) throw AppException(AppError.BABY_PROFILE_MISSING)
-            if (sleepDao.getOpenRecord() != null) throw AppException(AppError.TIMER_ALREADY_RUNNING)
             val now = System.currentTimeMillis()
+            val open = sleepDao.getOpenRecord()
+            if (open != null) {
+                if (open.type != SleepType.NIGHT_WAKE) throw AppException(AppError.TIMER_ALREADY_RUNNING)
+                if (now <= open.startedAt) throw AppException(AppError.CLOCK_BEFORE_START)
+                // The baby fell asleep again: close the wake period and start a new sleep session.
+                sleepDao.update(open.copy(endedAt = now, updatedAt = now, syncState = SyncState.PENDING))
+            }
             SleepRecordValidator.requireNoOverlap(now, Long.MAX_VALUE, sleepDao.getAll())
             sleepDao.insert(
                 SleepRecordEntity(
@@ -65,9 +71,40 @@ class SleepRepository(private val database: AppDatabase) {
     suspend fun endSleep() {
         database.withTransaction {
             val open = sleepDao.getOpenRecord() ?: throw AppException(AppError.NO_RUNNING_TIMER)
+            if (open.type == SleepType.NIGHT_WAKE) throw AppException(AppError.NO_RUNNING_TIMER)
             val now = System.currentTimeMillis()
             if (now <= open.startedAt) throw AppException(AppError.CLOCK_BEFORE_START)
             sleepDao.update(open.copy(endedAt = now, updatedAt = now, syncState = SyncState.PENDING))
+        }
+    }
+
+    /**
+     * Night wake: the baby woke up during a sleep session. The running sleep ends at [now] and a
+     * wake period starts; the next [startSleep] closes that wake period and starts a new sleep.
+     */
+    suspend fun startNightWake(babyId: String) {
+        database.withTransaction {
+            if (babyDao.getBaby()?.id != babyId) throw AppException(AppError.BABY_PROFILE_MISSING)
+            val open = sleepDao.getOpenRecord() ?: throw AppException(AppError.NO_RUNNING_TIMER)
+            if (open.type == SleepType.NIGHT_WAKE) throw AppException(AppError.WAKE_ALREADY_RUNNING)
+            val now = System.currentTimeMillis()
+            if (now <= open.startedAt) throw AppException(AppError.CLOCK_BEFORE_START)
+            sleepDao.update(open.copy(endedAt = now, updatedAt = now, syncState = SyncState.PENDING))
+            sleepDao.insert(
+                SleepRecordEntity(
+                    id = UUID.randomUUID().toString(),
+                    babyId = babyId,
+                    type = SleepType.NIGHT_WAKE,
+                    startedAt = now,
+                    endedAt = null,
+                    source = RecordSource.TIMER,
+                    note = null,
+                    isDeleted = false,
+                    createdAt = now,
+                    updatedAt = now,
+                    syncState = SyncState.PENDING
+                )
+            )
         }
     }
 
@@ -116,7 +153,6 @@ class SleepRepository(private val database: AppDatabase) {
             } else {
                 sleepDao.update(
                     existing.copy(
-                        type = SleepType.defaultFor(startedAt),
                         startedAt = startedAt,
                         endedAt = endedAt,
                         updatedAt = now,

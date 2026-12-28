@@ -1,5 +1,6 @@
 package com.nurababy.app.ui
 
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -55,9 +56,11 @@ import androidx.lifecycle.LifecycleEventObserver
 import com.nurababy.app.R
 import com.nurababy.app.data.BabyEntity
 import com.nurababy.app.data.SleepRecordEntity
+import com.nurababy.app.data.SleepType
 import java.time.DateTimeException
 import java.time.LocalDate
 import java.time.LocalDateTime
+import java.time.YearMonth
 import kotlinx.coroutines.delay
 
 private enum class AppTab(val label: Int) {
@@ -173,6 +176,7 @@ fun NuraBabyApp(viewModel: MainViewModel) {
                     now = now,
                     onStartSleep = { viewModel.startSleep(checkNotNull(state.baby).id) },
                     onEndSleep = { viewModel.endSleep() },
+                    onStartNightWake = { viewModel.startNightWake(checkNotNull(state.baby).id) },
                     onAddManual = { showSleepEditor = true }
                 )
             }
@@ -221,6 +225,7 @@ private fun TodayScreen(
     now: Long,
     onStartSleep: () -> Unit,
     onEndSleep: () -> Unit,
+    onStartNightWake: () -> Unit,
     onAddManual: () -> Unit
 ) {
     LazyColumn(
@@ -236,6 +241,7 @@ private fun TodayScreen(
             }
         }
         item {
+            val nightAwake = activeRecord?.type == SleepType.NIGHT_WAKE
             Card(
                 modifier = Modifier.fillMaxWidth(),
                 shape = RoundedCornerShape(24.dp),
@@ -246,19 +252,28 @@ private fun TodayScreen(
                     verticalArrangement = Arrangement.spacedBy(12.dp)
                 ) {
                     Text(
-                        if (activeRecord == null) stringResource(R.string.what_now) else stringResource(R.string.sleeping_now),
+                        text = stringResource(
+                            when {
+                                activeRecord == null -> R.string.what_now
+                                nightAwake -> R.string.awake_at_night
+                                else -> R.string.sleeping_now
+                            }
+                        ),
                         color = MaterialTheme.colorScheme.onPrimary,
                         style = MaterialTheme.typography.titleMedium
                     )
                     Text(
-                        if (activeRecord == null) stringResource(R.string.start_sleep_hint) else
-                            formatDuration(now - activeRecord.startedAt),
+                        text = if (activeRecord == null) {
+                            stringResource(R.string.start_sleep_hint)
+                        } else {
+                            formatDuration(now - activeRecord.startedAt)
+                        },
                         color = MaterialTheme.colorScheme.onPrimary,
                         style = MaterialTheme.typography.headlineLarge,
                         fontWeight = FontWeight.Bold
                     )
                     Button(
-                        onClick = if (activeRecord == null) onStartSleep else onEndSleep,
+                        onClick = if (activeRecord == null || nightAwake) onStartSleep else onEndSleep,
                         modifier = Modifier.fillMaxWidth().heightIn(min = 56.dp),
                         colors = ButtonDefaults.buttonColors(
                             containerColor = MaterialTheme.colorScheme.onPrimary,
@@ -267,11 +282,27 @@ private fun TodayScreen(
                     ) {
                         Text(
                             text = stringResource(
-                                if (activeRecord == null) R.string.start_sleep else R.string.end_sleep
+                                when {
+                                    activeRecord == null -> R.string.start_sleep
+                                    nightAwake -> R.string.back_to_sleep
+                                    else -> R.string.end_sleep
+                                }
                             ),
                             style = MaterialTheme.typography.titleMedium,
                             fontWeight = FontWeight.SemiBold
                         )
+                    }
+                    if (activeRecord != null && !nightAwake) {
+                        OutlinedButton(
+                            onClick = onStartNightWake,
+                            modifier = Modifier.fillMaxWidth().heightIn(min = 56.dp),
+                            border = BorderStroke(1.dp, MaterialTheme.colorScheme.onPrimary),
+                            colors = ButtonDefaults.outlinedButtonColors(
+                                contentColor = MaterialTheme.colorScheme.onPrimary
+                            )
+                        ) {
+                            Text(stringResource(R.string.night_wake))
+                        }
                     }
                 }
             }
@@ -321,6 +352,14 @@ private fun RecordsScreen(
     onEdit: (SleepRecordEntity) -> Unit,
     onDelete: (SleepRecordEntity) -> Unit
 ) {
+    var selectedDay by remember { mutableStateOf<LocalDate?>(null) }
+    var visibleMonth by remember { mutableStateOf(YearMonth.now()) }
+    val markedDays = remember(records) { daysWithRecords(records) }
+    val visibleRecords = remember(records, selectedDay) {
+        val day = selectedDay
+        if (day == null) records else recordsForDay(records, day)
+    }
+
     LazyColumn(
         modifier = modifier.fillMaxSize(),
         verticalArrangement = Arrangement.spacedBy(12.dp),
@@ -330,6 +369,15 @@ private fun RecordsScreen(
             Text(stringResource(R.string.baby_sleep_records, baby.name), style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.SemiBold)
         }
         item {
+            SleepCalendarCard(
+                month = visibleMonth,
+                markedDays = markedDays,
+                selectedDay = selectedDay,
+                onMonthChange = { visibleMonth = it },
+                onDaySelected = { selectedDay = it }
+            )
+        }
+        item {
             Button(
                 onClick = onAdd,
                 modifier = Modifier.fillMaxWidth().heightIn(min = 56.dp)
@@ -337,10 +385,16 @@ private fun RecordsScreen(
                 Text(stringResource(R.string.add_past_sleep))
             }
         }
-        if (records.isEmpty()) {
-            item { Text(stringResource(R.string.records_empty)) }
+        if (visibleRecords.isEmpty()) {
+            item {
+                Text(
+                    stringResource(
+                        if (selectedDay == null) R.string.records_empty else R.string.records_empty_for_day
+                    )
+                )
+            }
         } else {
-            items(records, key = { it.id }) { record ->
+            items(visibleRecords, key = { it.id }) { record ->
                 SleepRecordCard(
                     record = record,
                     now = now,
@@ -361,7 +415,17 @@ private fun SleepRecordCard(
 ) {
     Card(modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(18.dp)) {
         Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            Text(record.startedAt.toDateLabel(), style = MaterialTheme.typography.labelLarge)
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                Text(record.startedAt.toDateLabel(), style = MaterialTheme.typography.labelLarge)
+                Text(
+                    text = stringResource(record.type.labelRes()),
+                    style = MaterialTheme.typography.labelLarge,
+                    color = MaterialTheme.colorScheme.primary
+                )
+            }
             Text(
                 text = if (record.endedAt == null) {
                     "${record.startedAt.toClockTime()} · ${stringResource(R.string.in_progress, formatDuration(now - record.startedAt))}"
