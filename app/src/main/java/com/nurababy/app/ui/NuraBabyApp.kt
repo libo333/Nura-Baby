@@ -5,12 +5,16 @@ import android.os.Build
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.background
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
@@ -19,8 +23,10 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.List
+import androidx.compose.material.icons.filled.DateRange
 import androidx.compose.material.icons.filled.Home
 import androidx.compose.material.icons.filled.Person
+import androidx.compose.material.icons.filled.Star
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -49,6 +55,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
@@ -74,6 +81,8 @@ import kotlinx.coroutines.delay
 private enum class AppTab(val label: Int) {
     TODAY(R.string.tab_today),
     RECORDS(R.string.tab_records),
+    SCHEDULE(R.string.tab_schedule),
+    TRENDS(R.string.tab_trends),
     PROFILE(R.string.tab_baby)
 }
 
@@ -152,6 +161,8 @@ fun NuraBabyApp(viewModel: MainViewModel) {
                                 val icon = when (tab) {
                                     AppTab.TODAY -> Icons.Default.Home
                                     AppTab.RECORDS -> Icons.AutoMirrored.Filled.List
+                                    AppTab.SCHEDULE -> Icons.Default.DateRange
+                                    AppTab.TRENDS -> Icons.Default.Star
                                     AppTab.PROFILE -> Icons.Default.Person
                                 }
                                 Icon(icon, contentDescription = stringResource(tab.label))
@@ -183,6 +194,19 @@ fun NuraBabyApp(viewModel: MainViewModel) {
                     onAdd = { showSleepEditor = true },
                     onEdit = { editingRecord = it },
                     onDelete = { viewModel.deleteSleep(it.id) }
+                )
+
+                selectedTab == AppTab.SCHEDULE -> ScheduleScreen(
+                    modifier = Modifier.padding(padding),
+                    baby = checkNotNull(state.baby),
+                    records = state.records,
+                    now = now
+                )
+
+                selectedTab == AppTab.TRENDS -> TrendsScreen(
+                    modifier = Modifier.padding(padding),
+                    records = state.records,
+                    now = now
                 )
 
                 selectedTab == AppTab.PROFILE -> ProfileScreen(
@@ -698,5 +722,227 @@ private fun NextSleepCard(suggestion: SleepSuggestion) {
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
         }
+    }
+}
+
+@Composable
+private fun ScheduleScreen(
+    modifier: Modifier,
+    baby: BabyEntity,
+    records: List<SleepRecordEntity>,
+    now: Long
+) {
+    val minuteBucket = now / 60_000L
+    val suggestion = remember(baby.birthDate, records, minuteBucket) {
+        runCatching {
+            SleepPredictor.suggest(
+                birthDate = LocalDate.parse(baby.birthDate),
+                records = records,
+                now = now
+            )
+        }.getOrNull()
+    }
+    val today = remember(minuteBucket) { now.toLocalDate() }
+    val todayRecords = remember(records, today) {
+        recordsForDay(records, today).sortedBy { it.startedAt }
+    }
+
+    LazyColumn(
+        modifier = modifier.fillMaxSize(),
+        verticalArrangement = Arrangement.spacedBy(12.dp),
+        contentPadding = androidx.compose.foundation.layout.PaddingValues(20.dp)
+    ) {
+        item {
+            Text(
+                stringResource(R.string.schedule_title),
+                style = MaterialTheme.typography.headlineSmall,
+                fontWeight = FontWeight.SemiBold
+            )
+        }
+        if (suggestion != null) {
+            if (suggestion.latestStart == null) {
+                item {
+                    Text(
+                        stringResource(R.string.schedule_need_more_data),
+                        style = MaterialTheme.typography.bodyMedium
+                    )
+                }
+            }
+            item { NextSleepCard(suggestion) }
+        } else {
+            item {
+                Text(
+                    stringResource(R.string.schedule_sleeping),
+                    style = MaterialTheme.typography.bodyMedium
+                )
+            }
+        }
+        item {
+            Text(
+                stringResource(R.string.schedule_today_records),
+                style = MaterialTheme.typography.titleLarge,
+                fontWeight = FontWeight.SemiBold
+            )
+        }
+        if (todayRecords.isEmpty()) {
+            item {
+                Text(
+                    stringResource(R.string.schedule_no_records_today),
+                    style = MaterialTheme.typography.bodyMedium
+                )
+            }
+        } else {
+            items(todayRecords, key = { it.id }) { record ->
+                ScheduleRow(record = record, now = now)
+            }
+        }
+    }
+}
+
+@Composable
+private fun ScheduleRow(record: SleepRecordEntity, now: Long) {
+    Card(modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(16.dp)) {
+        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            Text(
+                text = stringResource(record.type.labelRes()),
+                style = MaterialTheme.typography.labelLarge,
+                color = MaterialTheme.colorScheme.primary
+            )
+            Text(
+                text = if (record.endedAt == null) {
+                    "${record.startedAt.toClockTime()} · " +
+                        stringResource(R.string.in_progress, formatDuration(now - record.startedAt))
+                } else {
+                    "${record.startedAt.toClockTime()} – ${record.endedAt.toClockTime()} · " +
+                        formatDuration(record.endedAt - record.startedAt)
+                },
+                style = MaterialTheme.typography.titleMedium
+            )
+        }
+    }
+}
+
+@Composable
+private fun TrendsScreen(
+    modifier: Modifier,
+    records: List<SleepRecordEntity>,
+    now: Long
+) {
+    var range by remember { mutableStateOf(TrendRange.WEEK) }
+    val minuteBucket = now / 60_000L
+    val today = remember(minuteBucket) { now.toLocalDate() }
+    val summaries = remember(records, range, today, minuteBucket) {
+        dailySummaries(records, lastDays(today, range.days), now)
+    }
+    val totalSleepMinutes = summaries.sumOf { it.sleepMinutes }
+    val totalNaps = summaries.sumOf { it.napCount }
+    val totalNightWakes = summaries.sumOf { it.nightWakeCount }
+    val maxSleep = summaries.maxOfOrNull { it.sleepMinutes }?.coerceAtLeast(1) ?: 1
+
+    LazyColumn(
+        modifier = modifier.fillMaxSize(),
+        verticalArrangement = Arrangement.spacedBy(12.dp),
+        contentPadding = androidx.compose.foundation.layout.PaddingValues(20.dp)
+    ) {
+        item {
+            Text(
+                stringResource(R.string.tab_trends),
+                style = MaterialTheme.typography.headlineSmall,
+                fontWeight = FontWeight.SemiBold
+            )
+        }
+        item {
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                RangeButton(
+                    label = stringResource(R.string.trends_range_week),
+                    selected = range == TrendRange.WEEK,
+                    onClick = { range = TrendRange.WEEK }
+                )
+                RangeButton(
+                    label = stringResource(R.string.trends_range_month),
+                    selected = range == TrendRange.MONTH,
+                    onClick = { range = TrendRange.MONTH }
+                )
+            }
+        }
+        item {
+            Card(modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(20.dp)) {
+                Column(Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Text(
+                        stringResource(
+                            R.string.trends_total_sleep,
+                            formatDuration(totalSleepMinutes * 60_000L)
+                        ),
+                        style = MaterialTheme.typography.titleMedium
+                    )
+                    Text(
+                        stringResource(R.string.trends_nap_count, totalNaps),
+                        style = MaterialTheme.typography.bodyMedium
+                    )
+                    Text(
+                        stringResource(R.string.trends_night_wake_count, totalNightWakes),
+                        style = MaterialTheme.typography.bodyMedium
+                    )
+                }
+            }
+        }
+        item {
+            Card(modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(20.dp)) {
+                Column(Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text(
+                        stringResource(R.string.trends_sleep_per_day),
+                        style = MaterialTheme.typography.titleMedium
+                    )
+                    if (totalSleepMinutes == 0) {
+                        Text(
+                            stringResource(R.string.trends_empty),
+                            style = MaterialTheme.typography.bodyMedium
+                        )
+                    } else {
+                        Row(
+                            modifier = Modifier.fillMaxWidth().height(120.dp),
+                            horizontalArrangement = Arrangement.spacedBy(
+                                if (range == TrendRange.WEEK) 6.dp else 2.dp
+                            )
+                        ) {
+                            summaries.forEach { summary ->
+                                Column(
+                                    modifier = Modifier.weight(1f).fillMaxHeight(),
+                                    verticalArrangement = Arrangement.Bottom,
+                                    horizontalAlignment = Alignment.CenterHorizontally
+                                ) {
+                                    Box(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .height(
+                                                (96f * summary.sleepMinutes / maxSleep)
+                                                    .dp.coerceAtLeast(2.dp)
+                                            )
+                                            .clip(RoundedCornerShape(3.dp))
+                                            .background(MaterialTheme.colorScheme.primary)
+                                    )
+                                    if (range == TrendRange.WEEK) {
+                                        Text(
+                                            text = summary.day.dayOfMonth.toString(),
+                                            style = MaterialTheme.typography.labelSmall
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun RangeButton(label: String, selected: Boolean, onClick: () -> Unit) {
+    val modifier = Modifier.heightIn(min = 48.dp)
+    if (selected) {
+        Button(onClick = onClick, modifier = modifier) { Text(label) }
+    } else {
+        OutlinedButton(onClick = onClick, modifier = modifier) { Text(label) }
     }
 }

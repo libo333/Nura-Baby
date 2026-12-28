@@ -80,4 +80,18 @@
     <string name="suggestion_basis_recent">Based on the last 7 days (%1$d days of data)</string>
     <string name="suggestion_basis_rules_only">Based on the age range only</string>
     <string name="suggestion_disclaimer">A general suggestion, not medical advice.</string>
+    <string name="tab_schedule">Schedule</string>
+    <string name="tab_trends">Trends</string>
+    <string name="schedule_title">Today\'s plan</string>
+    <string name="schedule_today_records">Today\'s records</string>
+    <string name="schedule_no_records_today">No records today yet.</string>
+    <string name="schedule_need_more_data">Record more sleep to get a personalized window.</string>
+    <string name="schedule_sleeping">A sleep timer is running. The next window appears when it ends.</string>
+    <string name="trends_range_week">7 days</string>
+    <string name="trends_range_month">30 days</string>
+    <string name="trends_total_sleep">Sleep: %1$s</string>
+    <string name="trends_nap_count">Naps: %1$d</string>
+    <string name="trends_night_wake_count">Night wakes: %1$d</string>
+    <string name="trends_sleep_per_day">Sleep per day</string>
+    <string name="trends_empty">No sleep data in this period yet.</string>
 </resources>
