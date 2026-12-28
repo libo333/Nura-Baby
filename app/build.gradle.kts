@@ -15,10 +15,16 @@ android {
         targetSdk = 36
         versionCode = 1
         versionName = "0.1.0"
+        testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
 
     buildFeatures {
         compose = true
+    }
+
+    sourceSets {
+        // Exposes the Room schema JSON files to instrumented migration tests.
+        getByName("androidTest").assets.srcDir("$projectDir/schemas")
     }
 
     compileOptions {
@@ -58,5 +64,12 @@ dependencies {
     kapt("androidx.room:room-compiler:2.8.4")
 
     debugImplementation("androidx.compose.ui:ui-tooling")
+    // Keeps kotlinx-serialization-core in line with the 1.8.1 json parser used by room-testing's
+    // schema reader (lifecycle-viewmodel-savedstate pulls 1.7.3 for the debug classpath).
+    debugImplementation("org.jetbrains.kotlinx:kotlinx-serialization-core:1.8.1")
     testImplementation("junit:junit:4.13.2")
+
+    androidTestImplementation("androidx.test.ext:junit:1.3.0")
+    androidTestImplementation("androidx.test:runner:1.7.0")
+    androidTestImplementation("androidx.room:room-testing:2.8.4")
 }
