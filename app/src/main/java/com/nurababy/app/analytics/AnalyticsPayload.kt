@@ -1,5 +1,7 @@
 package com.nurababy.app.analytics
 
+import java.util.Locale
+
 /** Events allowed by the analytics contract; no other event names may be sent. */
 enum class AnalyticsEvent(val wireName: String) {
     INSTALL("install"),
@@ -61,7 +63,7 @@ internal fun escapeJson(value: String): String = buildString {
             '\n' -> append("\\n")
             '\r' -> append("\\r")
             '\t' -> append("\\t")
-            else -> if (ch < ' ') append("\\u%04x".format(ch.code)) else append(ch)
+            else -> if (ch < ' ') append("\\u%04x".format(Locale.ROOT, ch.code)) else append(ch)
         }
     }
 }

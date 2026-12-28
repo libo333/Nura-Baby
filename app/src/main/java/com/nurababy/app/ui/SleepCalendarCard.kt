@@ -33,7 +33,6 @@ import java.time.LocalDate
 import java.time.YearMonth
 import java.time.format.DateTimeFormatter
 import java.time.format.TextStyle
-import java.util.Locale
 
 @Composable
 fun SleepCalendarCard(
@@ -43,12 +42,12 @@ fun SleepCalendarCard(
     onMonthChange: (YearMonth) -> Unit,
     onDaySelected: (LocalDate?) -> Unit
 ) {
-    val monthFormatter = remember { DateTimeFormatter.ofPattern("LLLL yyyy", Locale.getDefault()) }
+    val monthFormatter = remember { DateTimeFormatter.ofPattern("LLLL yyyy", APP_LOCALE) }
     val weekDayLabels = remember {
         listOf(
             DayOfWeek.MONDAY, DayOfWeek.TUESDAY, DayOfWeek.WEDNESDAY, DayOfWeek.THURSDAY,
             DayOfWeek.FRIDAY, DayOfWeek.SATURDAY, DayOfWeek.SUNDAY
-        ).map { it.getDisplayName(TextStyle.SHORT, Locale.getDefault()) }
+        ).map { it.getDisplayName(TextStyle.SHORT, APP_LOCALE) }
     }
     Card(modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(20.dp)) {
         Column(
@@ -64,7 +63,7 @@ fun SleepCalendarCard(
                 }
                 Text(
                     text = month.format(monthFormatter)
-                        .replaceFirstChar { it.titlecase(Locale.getDefault()) },
+                        .replaceFirstChar { it.titlecase(APP_LOCALE) },
                     modifier = Modifier.weight(1f),
                     textAlign = TextAlign.Center,
                     style = MaterialTheme.typography.titleMedium

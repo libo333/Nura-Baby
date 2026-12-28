@@ -7,8 +7,11 @@ import com.nurababy.app.data.SyncState
 import java.time.LocalDate
 import java.time.LocalDateTime
 import java.time.ZoneId
+import java.util.Locale
 import java.util.TimeZone
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class FormattersTest {
@@ -198,6 +201,26 @@ class FormattersTest {
             val record = sleepRecord(id = "dst", startedAt = start, endedAt = end)
 
             assertEquals(5 * 60 * 60 * 1_000L, calculateTodaySleep(listOf(record), now))
+        }
+    }
+
+    @Test
+    fun dateAndTimeLabelsStayEnglishOnANonEnglishDevice() {
+        val originalLocale = Locale.getDefault()
+        try {
+            Locale.setDefault(Locale.SIMPLIFIED_CHINESE)
+            assertEquals("Jan 1, 2026", formatBirthDate("2026-01-01"))
+            withDefaultTimeZone("UTC") { zone ->
+                val millis = zone.epochMillisOf(LocalDateTime.of(2026, 12, 28, 14, 30))
+                val time = millis.toClockTime()
+                assertTrue(time.contains("M"))
+                assertFalse(time.contains('午'))
+                val date = millis.toDateLabel()
+                assertTrue(date.contains("2026"))
+                assertFalse(date.contains('年'))
+            }
+        } finally {
+            Locale.setDefault(originalLocale)
         }
     }
 

@@ -11,6 +11,12 @@ import java.time.format.FormatStyle
 import java.time.format.DateTimeFormatter
 import java.util.Locale
 
+/**
+ * The app ships in English only (development doc 5.1), so every date and time label is formatted
+ * with this locale instead of the device locale.
+ */
+internal val APP_LOCALE: Locale = Locale.ENGLISH
+
 val inputDateTimeFormatter: DateTimeFormatter =
     DateTimeFormatter.ofPattern("uuuu-MM-dd HH:mm", Locale.ROOT)
 
@@ -20,18 +26,18 @@ fun Long.toLocalDateTimeInput(): String =
 
 fun Long.toClockTime(): String =
     Instant.ofEpochMilli(this).atZone(ZoneId.systemDefault())
-        .format(DateTimeFormatter.ofLocalizedTime(FormatStyle.SHORT).withLocale(Locale.getDefault()))
+        .format(DateTimeFormatter.ofLocalizedTime(FormatStyle.SHORT).withLocale(APP_LOCALE))
 
 fun Long.toDateLabel(): String =
     Instant.ofEpochMilli(this).atZone(ZoneId.systemDefault())
-        .format(DateTimeFormatter.ofLocalizedDate(FormatStyle.MEDIUM).withLocale(Locale.getDefault()))
+        .format(DateTimeFormatter.ofLocalizedDate(FormatStyle.MEDIUM).withLocale(APP_LOCALE))
 
 fun LocalDate.toDateLabel(): String =
-    format(DateTimeFormatter.ofLocalizedDate(FormatStyle.MEDIUM).withLocale(Locale.getDefault()))
+    format(DateTimeFormatter.ofLocalizedDate(FormatStyle.MEDIUM).withLocale(APP_LOCALE))
 
 fun formatBirthDate(birthDate: String): String =
     LocalDate.parse(birthDate)
-        .format(DateTimeFormatter.ofLocalizedDate(FormatStyle.MEDIUM).withLocale(Locale.getDefault()))
+        .format(DateTimeFormatter.ofLocalizedDate(FormatStyle.MEDIUM).withLocale(APP_LOCALE))
 
 fun formatDuration(milliseconds: Long): String {
     val totalMinutes = (milliseconds.coerceAtLeast(0) / 60_000)
