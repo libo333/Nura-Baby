@@ -1,0 +1,57 @@
+package com.nurababy.app.ui
+
+import com.nurababy.app.data.SleepRecordEntity
+import java.time.Instant
+import java.time.LocalDate
+import java.time.LocalDateTime
+import java.time.Period
+import java.time.ZoneId
+import java.time.format.FormatStyle
+import java.time.format.DateTimeFormatter
+import java.util.Locale
+
+val inputDateTimeFormatter: DateTimeFormatter =
+    DateTimeFormatter.ofPattern("uuuu-MM-dd HH:mm", Locale.ROOT)
+
+fun Long.toLocalDateTimeInput(): String =
+    LocalDateTime.ofInstant(Instant.ofEpochMilli(this), ZoneId.systemDefault())
+        .format(inputDateTimeFormatter)
+
+fun Long.toClockTime(): String =
+    Instant.ofEpochMilli(this).atZone(ZoneId.systemDefault())
+        .format(DateTimeFormatter.ofLocalizedTime(FormatStyle.SHORT).withLocale(Locale.getDefault()))
+
+fun Long.toDateLabel(): String =
+    Instant.ofEpochMilli(this).atZone(ZoneId.systemDefault())
+        .format(DateTimeFormatter.ofLocalizedDate(FormatStyle.MEDIUM).withLocale(Locale.getDefault()))
+
+fun formatBirthDate(birthDate: String): String =
+    LocalDate.parse(birthDate)
+        .format(DateTimeFormatter.ofLocalizedDate(FormatStyle.MEDIUM).withLocale(Locale.getDefault()))
+
+fun formatDuration(milliseconds: Long): String {
+    val totalMinutes = (milliseconds.coerceAtLeast(0) / 60_000)
+    val hours = totalMinutes / 60
+    val minutes = totalMinutes % 60
+    return if (hours > 0) "${hours}h ${minutes}min" else "${minutes}min"
+}
+
+fun calculateTodaySleep(records: List<SleepRecordEntity>, now: Long): Long {
+    val zone = ZoneId.systemDefault()
+    val today = Instant.ofEpochMilli(now).atZone(zone).toLocalDate()
+    val todayStart = today.atStartOfDay(zone).toInstant().toEpochMilli()
+    val tomorrowStart = today.plusDays(1).atStartOfDay(zone).toInstant().toEpochMilli()
+    return records.sumOf { record ->
+        val end = record.endedAt ?: now
+        (minOf(end, tomorrowStart) - maxOf(record.startedAt, todayStart)).coerceAtLeast(0)
+    }
+}
+
+fun babyAgeLabel(birthDate: String, today: LocalDate = LocalDate.now()): String {
+    val age = Period.between(LocalDate.parse(birthDate), today)
+    return when {
+        age.years > 0 -> "${age.years}y ${age.months}mo"
+        age.months > 0 -> "${age.months}mo"
+        else -> "${age.days.coerceAtLeast(0)} days"
+    }
+}

@@ -1,0 +1,113 @@
+package com.nurababy.app.ui
+
+import android.database.sqlite.SQLiteException
+import android.util.Log
+import androidx.annotation.StringRes
+import androidx.lifecycle.ViewModel
+import androidx.lifecycle.ViewModelProvider
+import androidx.lifecycle.viewModelScope
+import com.nurababy.app.R
+import com.nurababy.app.data.AppException
+import com.nurababy.app.data.BabyEntity
+import com.nurababy.app.data.SleepRecordEntity
+import com.nurababy.app.data.SleepRepository
+import java.time.LocalDate
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharingStarted
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.stateIn
+import kotlinx.coroutines.launch
+
+data class HomeUiState(
+    val baby: BabyEntity? = null,
+    val records: List<SleepRecordEntity> = emptyList(),
+    val isLoading: Boolean = true
+)
+
+/**
+ * A one-shot message for the snackbar. [undoRecordId] is set when the action can be reverted,
+ * so the UI can offer an "Undo" action that restores the record.
+ */
+data class UiMessage(
+    @param:StringRes val textRes: Int,
+    val undoRecordId: String? = null
+)
+
+class MainViewModel(private val repository: SleepRepository) : ViewModel() {
+    val uiState: StateFlow<HomeUiState> =
+        combine(repository.observeBaby(), repository.observeRecords()) { baby, records ->
+            HomeUiState(baby = baby, records = records, isLoading = false)
+        }.stateIn(
+            scope = viewModelScope,
+            started = SharingStarted.WhileSubscribed(5_000),
+            initialValue = HomeUiState()
+        )
+
+    private val _message = MutableStateFlow<UiMessage?>(null)
+    val message: StateFlow<UiMessage?> = _message
+
+    fun clearMessage() {
+        _message.value = null
+    }
+
+    fun saveBaby(name: String, birthDate: LocalDate) = launchAction {
+        repository.saveBaby(name, birthDate)
+    }
+
+    fun startSleep(babyId: String) = launchAction {
+        repository.startSleep(babyId)
+    }
+
+    fun endSleep() = launchAction {
+        repository.endSleep()
+    }
+
+    fun saveSleep(babyId: String, id: String?, startedAt: Long, endedAt: Long) =
+        launchAction {
+            repository.saveManualSleep(babyId, id, startedAt, endedAt)
+        }
+
+    fun deleteSleep(id: String) = launchAction(
+        onSuccess = { _message.value = UiMessage(R.string.delete_sleep_done, undoRecordId = id) }
+    ) {
+        repository.deleteSleep(id)
+    }
+
+    fun restoreSleep(id: String) = launchAction {
+        repository.restoreSleep(id)
+    }
+
+    private fun launchAction(
+        onSuccess: (() -> Unit)? = null,
+        action: suspend () -> Unit
+    ) {
+        viewModelScope.launch {
+            try {
+                action()
+                _message.value = null
+                onSuccess?.invoke()
+            } catch (error: CancellationException) {
+                throw error
+            } catch (error: AppException) {
+                _message.value = UiMessage(error.error.messageRes())
+            } catch (error: SQLiteException) {
+                Log.e("NuraBaby", "Local database operation failed", error)
+                _message.value = UiMessage(R.string.error_local_save_failed)
+            } catch (error: Exception) {
+                Log.e("NuraBaby", "Unexpected failure", error)
+                _message.value = UiMessage(R.string.error_unknown)
+            }
+        }
+    }
+
+    class Factory(private val repository: SleepRepository) : ViewModelProvider.Factory {
+        override fun <T : ViewModel> create(modelClass: Class<T>): T {
+            if (!modelClass.isAssignableFrom(MainViewModel::class.java)) {
+                throw IllegalArgumentException("Unknown ViewModel class: ${modelClass.name}")
+            }
+            return requireNotNull(modelClass.cast(MainViewModel(repository)))
+        }
+    }
+}

@@ -1,0 +1,530 @@
+package com.nurababy.app.ui
+
+import androidx.compose.foundation.isSystemInDarkTheme
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.List
+import androidx.compose.material.icons.filled.Home
+import androidx.compose.material.icons.filled.Person
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.Card
+import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.NavigationBar
+import androidx.compose.material3.NavigationBarItem
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Scaffold
+import androidx.compose.material3.SnackbarDuration
+import androidx.compose.material3.SnackbarHost
+import androidx.compose.material3.SnackbarHostState
+import androidx.compose.material3.SnackbarResult
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableLongStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import com.nurababy.app.R
+import com.nurababy.app.data.BabyEntity
+import com.nurababy.app.data.SleepRecordEntity
+import java.time.DateTimeException
+import java.time.LocalDate
+import java.time.LocalDateTime
+import kotlinx.coroutines.delay
+
+private enum class AppTab(val label: Int) {
+    TODAY(R.string.tab_today),
+    RECORDS(R.string.tab_records),
+    PROFILE(R.string.tab_baby)
+}
+
+@Composable
+fun NuraBabyApp(viewModel: MainViewModel) {
+    val state by viewModel.uiState.collectAsStateWithLifecycle()
+    val message by viewModel.message.collectAsStateWithLifecycle()
+    val snackbarHostState = remember { SnackbarHostState() }
+    var selectedTab by remember { mutableStateOf(AppTab.TODAY) }
+    var showBabyEditor by remember { mutableStateOf(false) }
+    var showSleepEditor by remember { mutableStateOf(false) }
+    var editingRecord by remember { mutableStateOf<SleepRecordEntity?>(null) }
+    var now by remember { mutableLongStateOf(System.currentTimeMillis()) }
+    var isForeground by remember { mutableStateOf(false) }
+    val activeRecord = state.records.firstOrNull { it.endedAt == null }
+    val lifecycleOwner = LocalLifecycleOwner.current
+
+    DisposableEffect(lifecycleOwner) {
+        val observer = LifecycleEventObserver { _, event ->
+            isForeground = event == Lifecycle.Event.ON_RESUME
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
+    }
+    LaunchedEffect(activeRecord?.id, isForeground) {
+        if (!isForeground) return@LaunchedEffect
+        while (true) {
+            now = System.currentTimeMillis()
+            delay(if (activeRecord != null) 1_000L else 30_000L)
+        }
+    }
+    val messageText = message?.let { stringResource(it.textRes) }
+    val undoLabel = stringResource(R.string.undo)
+    LaunchedEffect(message) {
+        val current = message ?: return@LaunchedEffect
+        val result = snackbarHostState.showSnackbar(
+            message = messageText ?: return@LaunchedEffect,
+            actionLabel = if (current.undoRecordId != null) undoLabel else null,
+            duration = if (current.undoRecordId != null) SnackbarDuration.Long else SnackbarDuration.Short
+        )
+        if (result == SnackbarResult.ActionPerformed && current.undoRecordId != null) {
+            viewModel.restoreSleep(current.undoRecordId)
+        }
+        viewModel.clearMessage()
+    }
+
+    MaterialTheme(
+        colorScheme = if (isSystemInDarkTheme()) NuraDarkColorScheme else NuraLightColorScheme
+    ) {
+        Scaffold(
+            snackbarHost = { SnackbarHost(snackbarHostState) },
+            bottomBar = {
+                NavigationBar {
+                    AppTab.entries.forEach { tab ->
+                        NavigationBarItem(
+                            selected = selectedTab == tab,
+                            onClick = {
+                                selectedTab = tab
+                            },
+                            icon = {
+                                val icon = when (tab) {
+                                    AppTab.TODAY -> Icons.Default.Home
+                                    AppTab.RECORDS -> Icons.AutoMirrored.Filled.List
+                                    AppTab.PROFILE -> Icons.Default.Person
+                                }
+                                Icon(icon, contentDescription = stringResource(tab.label))
+                            },
+                            label = { Text(stringResource(tab.label)) }
+                        )
+                    }
+                }
+            }
+        ) { padding ->
+            when {
+                state.isLoading -> Column(
+                    modifier = Modifier.fillMaxSize().padding(padding),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.Center
+                ) { Text(stringResource(R.string.loading)) }
+
+                state.baby == null -> BabyProfileDialog(
+                    baby = null,
+                    onDismiss = {},
+                    onSave = { name, birthDate -> viewModel.saveBaby(name, birthDate) }
+                )
+
+                selectedTab == AppTab.RECORDS -> RecordsScreen(
+                    modifier = Modifier.padding(padding),
+                    baby = checkNotNull(state.baby),
+                    records = state.records,
+                    now = now,
+                    onAdd = { showSleepEditor = true },
+                    onEdit = { editingRecord = it },
+                    onDelete = { viewModel.deleteSleep(it.id) }
+                )
+
+                selectedTab == AppTab.PROFILE -> ProfileScreen(
+                    modifier = Modifier.padding(padding),
+                    baby = checkNotNull(state.baby),
+                    onEdit = { showBabyEditor = true }
+                )
+
+                else -> TodayScreen(
+                    modifier = Modifier.padding(padding),
+                    baby = checkNotNull(state.baby),
+                    records = state.records,
+                    activeRecord = activeRecord,
+                    now = now,
+                    onStartSleep = { viewModel.startSleep(checkNotNull(state.baby).id) },
+                    onEndSleep = { viewModel.endSleep() },
+                    onAddManual = { showSleepEditor = true }
+                )
+            }
+        }
+    }
+
+    if (showBabyEditor && state.baby != null) {
+        BabyProfileDialog(
+            baby = state.baby,
+            onDismiss = { showBabyEditor = false },
+            onSave = { name, birthDate ->
+                viewModel.saveBaby(name, birthDate)
+                showBabyEditor = false
+                selectedTab = AppTab.TODAY
+            }
+        )
+    }
+    if (showSleepEditor) {
+        SleepEditorDialog(
+            existing = null,
+            onDismiss = { showSleepEditor = false },
+            onSave = { start, end ->
+                viewModel.saveSleep(checkNotNull(state.baby).id, null, start, end)
+                showSleepEditor = false
+            }
+        )
+    }
+    editingRecord?.let { record ->
+        SleepEditorDialog(
+            existing = record,
+            onDismiss = { editingRecord = null },
+            onSave = { start, end ->
+                viewModel.saveSleep(record.babyId, record.id, start, end)
+                editingRecord = null
+            }
+        )
+    }
+}
+
+@Composable
+private fun TodayScreen(
+    modifier: Modifier,
+    baby: BabyEntity,
+    records: List<SleepRecordEntity>,
+    activeRecord: SleepRecordEntity?,
+    now: Long,
+    onStartSleep: () -> Unit,
+    onEndSleep: () -> Unit,
+    onAddManual: () -> Unit
+) {
+    LazyColumn(
+        modifier = modifier.fillMaxSize(),
+        verticalArrangement = Arrangement.spacedBy(14.dp),
+        contentPadding = androidx.compose.foundation.layout.PaddingValues(20.dp)
+    ) {
+        item {
+            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                Text(stringResource(R.string.app_name), style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.primary)
+                Text(baby.name, style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.SemiBold)
+                Text(stringResource(R.string.baby_age, babyAgeLabel(baby.birthDate)), style = MaterialTheme.typography.bodyMedium)
+            }
+        }
+        item {
+            Card(
+                modifier = Modifier.fillMaxWidth(),
+                shape = RoundedCornerShape(24.dp),
+                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.primary)
+            ) {
+                Column(
+                    modifier = Modifier.padding(22.dp),
+                    verticalArrangement = Arrangement.spacedBy(12.dp)
+                ) {
+                    Text(
+                        if (activeRecord == null) stringResource(R.string.what_now) else stringResource(R.string.sleeping_now),
+                        color = MaterialTheme.colorScheme.onPrimary,
+                        style = MaterialTheme.typography.titleMedium
+                    )
+                    Text(
+                        if (activeRecord == null) stringResource(R.string.start_sleep_hint) else
+                            formatDuration(now - activeRecord.startedAt),
+                        color = MaterialTheme.colorScheme.onPrimary,
+                        style = MaterialTheme.typography.headlineLarge,
+                        fontWeight = FontWeight.Bold
+                    )
+                    Button(
+                        onClick = if (activeRecord == null) onStartSleep else onEndSleep,
+                        modifier = Modifier.fillMaxWidth().heightIn(min = 56.dp),
+                        colors = ButtonDefaults.buttonColors(
+                            containerColor = MaterialTheme.colorScheme.onPrimary,
+                            contentColor = MaterialTheme.colorScheme.primary
+                        )
+                    ) {
+                        Text(
+                            text = stringResource(
+                                if (activeRecord == null) R.string.start_sleep else R.string.end_sleep
+                            ),
+                            style = MaterialTheme.typography.titleMedium,
+                            fontWeight = FontWeight.SemiBold
+                        )
+                    }
+                }
+            }
+        }
+        item {
+            Card(modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(20.dp)) {
+                Column(Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Text(stringResource(R.string.today_sleep), style = MaterialTheme.typography.titleMedium)
+                    Text(
+                        formatDuration(calculateTodaySleep(records, now)),
+                        style = MaterialTheme.typography.headlineMedium,
+                        color = MaterialTheme.colorScheme.primary,
+                        fontWeight = FontWeight.SemiBold
+                    )
+                    Text(stringResource(R.string.local_only_note), style = MaterialTheme.typography.bodySmall)
+                }
+            }
+        }
+        item {
+            OutlinedButton(
+                onClick = onAddManual,
+                modifier = Modifier.fillMaxWidth().heightIn(min = 56.dp)
+            ) {
+                Text(stringResource(R.string.add_sleep))
+            }
+        }
+        item {
+            Text(stringResource(R.string.recent_records), style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.SemiBold)
+        }
+        if (records.isEmpty()) {
+            item { Text(stringResource(R.string.empty_sleep_records)) }
+        } else {
+            items(records.take(3), key = { it.id }) { record ->
+                SleepRecordCard(record = record, now = now)
+            }
+        }
+    }
+}
+
+@Composable
+private fun RecordsScreen(
+    modifier: Modifier,
+    baby: BabyEntity,
+    records: List<SleepRecordEntity>,
+    now: Long,
+    onAdd: () -> Unit,
+    onEdit: (SleepRecordEntity) -> Unit,
+    onDelete: (SleepRecordEntity) -> Unit
+) {
+    LazyColumn(
+        modifier = modifier.fillMaxSize(),
+        verticalArrangement = Arrangement.spacedBy(12.dp),
+        contentPadding = androidx.compose.foundation.layout.PaddingValues(20.dp)
+    ) {
+        item {
+            Text(stringResource(R.string.baby_sleep_records, baby.name), style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.SemiBold)
+        }
+        item {
+            Button(
+                onClick = onAdd,
+                modifier = Modifier.fillMaxWidth().heightIn(min = 56.dp)
+            ) {
+                Text(stringResource(R.string.add_past_sleep))
+            }
+        }
+        if (records.isEmpty()) {
+            item { Text(stringResource(R.string.records_empty)) }
+        } else {
+            items(records, key = { it.id }) { record ->
+                SleepRecordCard(
+                    record = record,
+                    now = now,
+                    onEdit = if (record.endedAt == null) null else ({ onEdit(record) }),
+                    onDelete = if (record.endedAt == null) null else ({ onDelete(record) })
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun SleepRecordCard(
+    record: SleepRecordEntity,
+    now: Long,
+    onEdit: (() -> Unit)? = null,
+    onDelete: (() -> Unit)? = null
+) {
+    Card(modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(18.dp)) {
+        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Text(record.startedAt.toDateLabel(), style = MaterialTheme.typography.labelLarge)
+            Text(
+                text = if (record.endedAt == null) {
+                    "${record.startedAt.toClockTime()} · ${stringResource(R.string.in_progress, formatDuration(now - record.startedAt))}"
+                } else {
+                    "${record.startedAt.toClockTime()} – ${record.endedAt.toClockTime()} · " +
+                        formatDuration(record.endedAt - record.startedAt)
+                },
+                style = MaterialTheme.typography.titleMedium
+            )
+            if (onEdit != null || onDelete != null) {
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    onEdit?.let { TextButton(onClick = it) { Text(stringResource(R.string.edit)) } }
+                    onDelete?.let { TextButton(onClick = it) { Text(stringResource(R.string.delete)) } }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun ProfileScreen(modifier: Modifier, baby: BabyEntity, onEdit: () -> Unit) {
+    Column(
+        modifier = modifier.fillMaxSize().padding(20.dp),
+        verticalArrangement = Arrangement.spacedBy(16.dp)
+    ) {
+        Text(stringResource(R.string.baby_profile), style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.SemiBold)
+        Card(modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(20.dp)) {
+            Column(Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text(baby.name, style = MaterialTheme.typography.titleLarge)
+                Text(stringResource(R.string.date_of_birth, formatBirthDate(baby.birthDate)))
+                Text(stringResource(R.string.age_label, babyAgeLabel(baby.birthDate)))
+            }
+        }
+        OutlinedButton(
+            onClick = onEdit,
+            modifier = Modifier.fillMaxWidth().heightIn(min = 56.dp)
+        ) {
+            Text(stringResource(R.string.edit_profile))
+        }
+        Text(stringResource(R.string.local_storage_note), style = MaterialTheme.typography.bodySmall)
+    }
+}
+
+@Composable
+private fun BabyProfileDialog(
+    baby: BabyEntity?,
+    onDismiss: () -> Unit,
+    onSave: (String, LocalDate) -> Unit
+) {
+    var name by remember(baby?.id) { mutableStateOf(baby?.name.orEmpty()) }
+    var birthDate by remember(baby?.id) { mutableStateOf(baby?.birthDate ?: LocalDate.now().toString()) }
+    var error by remember { mutableStateOf<String?>(null) }
+    val futureBirthDate = stringResource(R.string.error_birth_date_in_future)
+    val nicknameRequired = stringResource(R.string.error_nickname_required)
+    val invalidBirthDate = stringResource(R.string.error_invalid_birth_date)
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = {
+            Text(
+                stringResource(
+                    if (baby == null) R.string.create_baby_profile else R.string.edit_baby_profile
+                )
+            )
+        },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Text(stringResource(R.string.on_device_setup_note))
+                OutlinedTextField(
+                    value = name,
+                    onValueChange = { name = it; error = null },
+                    label = { Text(stringResource(R.string.baby_nickname)) },
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth()
+                )
+                OutlinedTextField(
+                    value = birthDate,
+                    onValueChange = { birthDate = it; error = null },
+                    label = { Text(stringResource(R.string.birth_date_format)) },
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth()
+                )
+                error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
+            }
+        },
+        confirmButton = {
+            TextButton(onClick = {
+                try {
+                    val parsedDate = LocalDate.parse(birthDate)
+                    when {
+                        parsedDate.isAfter(LocalDate.now()) -> error = futureBirthDate
+                        name.trim().isEmpty() -> error = nicknameRequired
+                        else -> onSave(name, parsedDate)
+                    }
+                } catch (_: DateTimeException) {
+                    error = invalidBirthDate
+                }
+            }, modifier = Modifier.heightIn(min = 56.dp)) { Text(stringResource(R.string.save)) }
+        },
+        dismissButton = {
+            if (baby != null) TextButton(onClick = onDismiss) { Text(stringResource(R.string.cancel)) }
+        }
+    )
+}
+
+@Composable
+private fun SleepEditorDialog(
+    existing: SleepRecordEntity?,
+    onDismiss: () -> Unit,
+    onSave: (Long, Long) -> Unit
+) {
+    val currentTime = remember { System.currentTimeMillis() }
+    var startedAt by remember(existing?.id) {
+        mutableStateOf((existing?.startedAt ?: currentTime - 60 * 60 * 1_000).toLocalDateTimeInput())
+    }
+    var endedAt by remember(existing?.id) {
+        mutableStateOf((existing?.endedAt ?: currentTime).toLocalDateTimeInput())
+    }
+    var error by remember { mutableStateOf<String?>(null) }
+    val endAfterStart = stringResource(R.string.error_end_before_start)
+    val invalidDateTime = stringResource(R.string.error_invalid_datetime)
+    val endInFuture = stringResource(R.string.error_end_in_future)
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = {
+            Text(stringResource(if (existing == null) R.string.add_past_sleep else R.string.edit_sleep))
+        },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Text(stringResource(R.string.local_time_format))
+                OutlinedTextField(
+                    value = startedAt,
+                    onValueChange = { startedAt = it; error = null },
+                    label = { Text(stringResource(R.string.start_time)) },
+                    singleLine = true,
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Ascii),
+                    modifier = Modifier.fillMaxWidth()
+                )
+                OutlinedTextField(
+                    value = endedAt,
+                    onValueChange = { endedAt = it; error = null },
+                    label = { Text(stringResource(R.string.end_time)) },
+                    singleLine = true,
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Ascii),
+                    modifier = Modifier.fillMaxWidth()
+                )
+                error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
+            }
+        },
+        confirmButton = {
+            TextButton(onClick = {
+                try {
+                    val start = LocalDateTime.parse(startedAt, inputDateTimeFormatter)
+                        .atZone(java.time.ZoneId.systemDefault()).toInstant().toEpochMilli()
+                    val end = LocalDateTime.parse(endedAt, inputDateTimeFormatter)
+                        .atZone(java.time.ZoneId.systemDefault()).toInstant().toEpochMilli()
+                    if (end <= start) error = endAfterStart
+                    else if (end > System.currentTimeMillis()) error = endInFuture
+                    else onSave(start, end)
+                } catch (_: DateTimeException) {
+                    error = invalidDateTime
+                }
+            }, modifier = Modifier.heightIn(min = 56.dp)) { Text(stringResource(R.string.save)) }
+        },
+        dismissButton = { TextButton(onClick = onDismiss) { Text(stringResource(R.string.cancel)) } }
+    )
+}
