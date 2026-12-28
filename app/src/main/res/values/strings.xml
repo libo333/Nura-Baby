@@ -69,4 +69,15 @@
     <string name="records_empty_for_day">No records for this day.</string>
     <string name="timer_channel_name">Sleep timer</string>
     <string name="timer_channel_description">Shows the running sleep timer with quick actions.</string>
+    <string name="suggestion_title">Next sleep</string>
+    <string name="suggestion_window">%1$s – %2$s</string>
+    <string name="suggestion_awake">Awake for %1$s · wake window %2$s – %3$s</string>
+    <string name="suggestion_window_only">Wake window for this age: %1$s – %2$s</string>
+    <string name="suggestion_confidence">Confidence: %1$s</string>
+    <string name="confidence_low">Low</string>
+    <string name="confidence_medium">Medium</string>
+    <string name="confidence_high">High</string>
+    <string name="suggestion_basis_recent">Based on the last 7 days (%1$d days of data)</string>
+    <string name="suggestion_basis_rules_only">Based on the age range only</string>
+    <string name="suggestion_disclaimer">A general suggestion, not medical advice.</string>
 </resources>

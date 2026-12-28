@@ -63,6 +63,8 @@ import com.nurababy.app.data.BabyEntity
 import com.nurababy.app.data.SleepRecordEntity
 import com.nurababy.app.data.SleepType
 import com.nurababy.app.notification.SleepTimerNotifier
+import com.nurababy.app.prediction.SleepPredictor
+import com.nurababy.app.prediction.SleepSuggestion
 import java.time.DateTimeException
 import java.time.LocalDate
 import java.time.LocalDateTime
@@ -255,6 +257,15 @@ private fun TodayScreen(
     onStartNightWake: () -> Unit,
     onAddManual: () -> Unit
 ) {
+    val suggestion = remember(baby.birthDate, records, now / 60_000L) {
+        runCatching {
+            SleepPredictor.suggest(
+                birthDate = LocalDate.parse(baby.birthDate),
+                records = records,
+                now = now
+            )
+        }.getOrNull()
+    }
     LazyColumn(
         modifier = modifier.fillMaxSize(),
         verticalArrangement = Arrangement.spacedBy(14.dp),
@@ -332,6 +343,11 @@ private fun TodayScreen(
                         }
                     }
                 }
+            }
+        }
+        if (suggestion != null) {
+            item {
+                NextSleepCard(suggestion)
             }
         }
         item {
@@ -618,4 +634,69 @@ private fun SleepEditorDialog(
         },
         dismissButton = { TextButton(onClick = onDismiss) { Text(stringResource(R.string.cancel)) } }
     )
+}
+
+@Composable
+private fun NextSleepCard(suggestion: SleepSuggestion) {
+    Card(modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(20.dp)) {
+        Column(Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            Text(
+                text = stringResource(R.string.suggestion_title),
+                style = MaterialTheme.typography.titleMedium
+            )
+            val earliest = suggestion.earliestStart
+            val latest = suggestion.latestStart
+            if (earliest != null && latest != null) {
+                Text(
+                    text = stringResource(
+                        R.string.suggestion_window,
+                        earliest.toClockTime(),
+                        latest.toClockTime()
+                    ),
+                    style = MaterialTheme.typography.headlineMedium,
+                    color = MaterialTheme.colorScheme.primary,
+                    fontWeight = FontWeight.SemiBold
+                )
+            }
+            val awakeMinutes = suggestion.awakeMinutes
+            Text(
+                text = if (awakeMinutes != null) {
+                    stringResource(
+                        R.string.suggestion_awake,
+                        formatDuration(awakeMinutes * 60_000L),
+                        formatDuration(suggestion.wakeWindow.minMinutes * 60_000L),
+                        formatDuration(suggestion.wakeWindow.maxMinutes * 60_000L)
+                    )
+                } else {
+                    stringResource(
+                        R.string.suggestion_window_only,
+                        formatDuration(suggestion.wakeWindow.minMinutes * 60_000L),
+                        formatDuration(suggestion.wakeWindow.maxMinutes * 60_000L)
+                    )
+                },
+                style = MaterialTheme.typography.bodyMedium
+            )
+            Text(
+                text = stringResource(
+                    R.string.suggestion_confidence,
+                    stringResource(suggestion.confidence.labelRes())
+                ),
+                style = MaterialTheme.typography.bodySmall
+            )
+            Text(
+                text = if (suggestion.daysOfData > 0) {
+                    stringResource(R.string.suggestion_basis_recent, suggestion.daysOfData)
+                } else {
+                    stringResource(R.string.suggestion_basis_rules_only)
+                },
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+            Text(
+                text = stringResource(R.string.suggestion_disclaimer),
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+        }
+    }
 }
