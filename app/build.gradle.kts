@@ -1,3 +1,4 @@
+import java.io.File
 import java.util.Properties
 
 plugins {
@@ -18,6 +19,27 @@ val statsTrackKey: String =
     localProperties.getProperty("stats.track.key") ?: System.getenv("NURA_STATS_TRACK_KEY") ?: ""
 val googleWebClientId: String =
     localProperties.getProperty("google.web.client.id") ?: System.getenv("NURA_GOOGLE_WEB_CLIENT_ID") ?: ""
+
+// Release signing key: key.properties and *.jks / *.keystore are git-ignored, never committed.
+val keyProperties = Properties().apply {
+    val file = rootProject.file("key.properties")
+    if (file.exists()) {
+        file.inputStream().use { load(it) }
+    }
+}
+val sharedSigning: Triple<File, String, String>? = run {
+    val storeFile = keyProperties.getProperty("storeFile")
+        ?.takeIf { it.isNotBlank() }
+        ?.let { rootProject.file(it) }
+        ?.takeIf { it.exists() }
+    val storePassword = keyProperties.getProperty("storePassword")?.takeIf { it.isNotBlank() }
+    val keyAlias = keyProperties.getProperty("keyAlias")?.takeIf { it.isNotBlank() }
+    if (storeFile != null && storePassword != null && keyAlias != null) {
+        Triple(storeFile, storePassword, keyAlias)
+    } else {
+        null
+    }
+}
 
 android {
     namespace = "com.nurababy.app"
@@ -42,6 +64,30 @@ android {
     sourceSets {
         // Exposes the Room schema JSON files to instrumented migration tests.
         getByName("androidTest").assets.srcDir("$projectDir/schemas")
+    }
+
+    // debug and release share one keystore so a single SHA-1 works for Google sign-in everywhere.
+    signingConfigs {
+        sharedSigning?.let { (file, password, alias) ->
+            create("shared") {
+                storeFile = file
+                storePassword = password
+                keyAlias = alias
+                keyPassword = keyProperties.getProperty("keyPassword")?.takeIf { it.isNotBlank() }
+                    ?: password
+            }
+        }
+    }
+
+    buildTypes {
+        if (sharedSigning != null) {
+            getByName("debug") {
+                signingConfig = signingConfigs.getByName("shared")
+            }
+            getByName("release") {
+                signingConfig = signingConfigs.getByName("shared")
+            }
+        }
     }
 
     compileOptions {

@@ -73,6 +73,16 @@ Android 婴儿睡眠与育儿 App（Kotlin + Jetpack Compose + Room）。产品�
 .\gradlew.bat :app:connectedDebugAndroidTest
 ```
 
+## 签名（debug 与 release 共用同一个 keystore）
+
+- 密钥库：`keystore/nura-baby.jks`（PKCS12，alias `nurababy`，RSA 2048，有效期 10000 天）
+- 口令与路径：`key.properties`（`storeFile` / `storePassword` / `keyAlias` / `keyPassword`）
+- **两者都在 `.gitignore` 中，不进仓库**；请离线妥善备份（丢失后无法覆盖更新已上架应用，除非启用 Play App Signing）
+- `app/build.gradle.kts` 里的 `signingConfigs.shared` 同时用于 `debug` 与 `release`；缺少 `key.properties` 时自动回退（默认 debug 签名 / 未签名 release）
+- 证书指纹（Google Cloud 的 Android OAuth 客户端填这个 SHA-1）：
+  - SHA-1：`C9:3A:CC:B5:C8:DD:13:F4:B6:47:BF:BE:F8:F0:5E:16:F6:21:E5:6B`
+  - SHA-256：`2A:4B:6A:3C:A7:6E:83:F3:26:10:44:7B:E6:68:14:EF:9C:E1:0D:E0:84:39:E8:16:20:32:EE:1F:15:55:06:7B`
+
 ## 代码结构
 
 ```text
