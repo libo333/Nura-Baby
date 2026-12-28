@@ -4,7 +4,7 @@ Android 婴儿睡眠与育儿 App（Kotlin + Jetpack Compose + Room）。产品�
 `docs/开发文档.md`，埋点与充值推送的接口契约见 `docs/APPdata数据后台埋点接口对接文档.md`，
 竞品（Napper）分析资料见 `docs/Napper _20261224-1209.docx`。
 
-当前状态：**P0 本地睡眠记录里程碑已完成**（离线、无网络权限、无登录），第 2 阶段"睡眠核心补全"与第 3 阶段主体已完成，正在推进第 4 阶段"扩展记录与共享"。
+当前状态：**P0 本地睡眠记录里程碑已完成**，第 2 阶段"睡眠核心补全"、第 3 阶段"预测与趋势"主体、第 4 阶段的喂养/护理记录已完成；已按接口契约接入埋点客户端（`install / register / active`），尚未接入 Google 登录与云同步。
 
 ## 已实现（P0）
 
@@ -14,7 +14,7 @@ Android 婴儿睡眠与育儿 App（Kotlin + Jetpack Compose + Room）。产品�
 - 睡眠记录列表：编辑、软删除 + Snackbar「Undo」撤销
 - 今日概览：按本地时区统计当天睡眠总时长（跨日记录只累计当天部分）
 - 夜间深色模式（跟随系统）、主操作按钮 ≥56dp
-- 数据模型与文档 6.1/6.2 对齐，Room schema v2 + `MIGRATION_1_2`（schema 导出在 `app/schemas/`）
+- 数据模型与文档 6.1/6.2 对齐（Room schema 已演进到 v3，迁移见下方各阶段；schema 导出在 `app/schemas/`）
 
 ## 已实现（第 2 阶段）
 
@@ -40,6 +40,15 @@ Android 婴儿睡眠与育儿 App（Kotlin + Jetpack Compose + Room）。产品�
 - 校验：时间不可为未来、数值 ≥ 0；记录时间可手动修改（补录）
 - Room schema v3 + `MIGRATION_2_3`（新增 `care_record` 表），迁移测试覆盖 2→3 与 1→3
 
+## 已实现（埋点客户端 · 按 `docs/APPdata数据后台埋点接口对接文档.md`）
+
+- `analytics/` 模块：只允许 `install` / `register` / `active` 三个事件；7 字段 payload（`app` 取 `BuildConfig.APPLICATION_ID`、`eid` 每次新 UUID、`aid` 本地持久化、`uid` 未登录为空串、`name` 仅 register 且截断 64 字符、`ts` 13 位毫秒）
+- 上报时机：`NuraApplication.onCreate` → 首次生成 aid 时报一次 `install`；`MainActivity.onResume` → 冷启动与每次回前台报 `active`；`trackRegister(uid, name)` 已留好，接入 Google 登录后调用
+- 网络：OkHttp，连接/读/写 3 秒超时，协程 `Dispatchers.IO`，从不主线程；`HTTP 恒 200`，只按 body `code` 判断；`code=500` 或网络失败**重试 1 次（复用同一 eid）**，`400/401` 不重试；失败只 `Log.w`，不落队列、不影响业务
+- 隐私：`aid` 为本地随机的 UUID（SharedPreferences），**不采集任何设备标识**（无 AD_ID/IMEI/OAID/AndroidID/MAC/机型/系统版本等）
+- Track Key 不进仓库：在 `local.properties` 写 `stats.track.key=<32位 key>`，或设环境变量 `NURA_STATS_TRACK_KEY`，构建时写入 `BuildConfig.STATS_TRACK_KEY`；**key 为空时客户端跳过一切上报**
+- Manifest 新增 `INTERNET` 权限（P0 阶段"零权限离线"到此结束）与 `android:name=".NuraApplication"`
+
 ## 构建与测试
 
 环境要求：JDK 17、Android SDK（`compileSdk / targetSdk 36`，`minSdk 26`）、Gradle wrapper 自带。
@@ -61,11 +70,13 @@ Android 婴儿睡眠与育儿 App（Kotlin + Jetpack Compose + Room）。产品�
 ```text
 app/src/main/java/com/nurababy/app/
 ├── MainActivity.kt
+├── NuraApplication.kt
+├── analytics/       # 埋点客户端（install / register / active，不采集设备标识）
 ├── data/            # Room entities / DAO / 数据库与迁移 / 仓储 / 校验 / 领域错误
 ├── notification/    # 计时持久通知与通知动作广播接收器
 ├── prediction/      # 唤醒窗口规则引擎（可回归测试，无 Android 依赖）
 └── ui/              # Compose 界面、ViewModel、主题与配色、日历/格式化工具、文案映射
-app/src/test/        # JVM 单元测试（校验、格式化、睡眠类型、日历、趋势、预测、护理）
+app/src/test/        # JVM 单元测试（校验、格式化、睡眠类型、日历、趋势、预测、护理、埋点）
 app/src/androidTest/ # 仪器测试（Room 迁移回归：1→2、2→3、1→3）
 app/schemas/         # Room schema JSON（2/3 由 Room 导出；1.json 依据 v1 实体手工补录，勿删，迁移测试依赖）
 ```
@@ -74,5 +85,5 @@ app/schemas/         # Room schema JSON（2/3 由 Room 导出；1.json 依据 v1
 
 - 预测细化：趋势页日历模式、预测反馈"不准"、可解释依据的展开查看
 - 第 4 阶段剩余：云端同步、照护者共享、白噪音、数据导出（需先定接口契约）
-- 账号与数据：Google 登录、云同步、埋点（install / register / active）
+- 账号与数据：Google 登录、云同步（埋点客户端已就绪：登录后需调用 `trackRegister` 并给 `active` 传 uid）
 - 订阅与上架：Play Billing、隐私政策、Data Safety、本地化
