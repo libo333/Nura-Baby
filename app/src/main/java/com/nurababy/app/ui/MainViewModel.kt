@@ -7,9 +7,13 @@ import androidx.annotation.StringRes
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
+import com.nurababy.app.BuildConfig
 import com.nurababy.app.R
 import com.nurababy.app.analytics.AnalyticsTracker
+import com.nurababy.app.auth.AuthExchangeResult
+import com.nurababy.app.auth.GoogleAuthApi
 import com.nurababy.app.auth.GoogleAuthClient
+import com.nurababy.app.auth.UnconfiguredGoogleAuthApi
 import com.nurababy.app.auth.GoogleSignInResult
 import com.nurababy.app.auth.SessionStore
 import com.nurababy.app.auth.StoredAccount
@@ -58,7 +62,8 @@ class MainViewModel(
     private val repository: SleepRepository,
     private val careRepository: CareRepository,
     private val sessionStore: SessionStore,
-    private val authClient: GoogleAuthClient
+    private val authClient: GoogleAuthClient,
+    private val authApi: GoogleAuthApi
 ) : ViewModel() {
     /** Sign-in is only offered when a server client id was configured for this build. */
     val isSignInAvailable: Boolean get() = authClient.isConfigured
@@ -150,7 +155,10 @@ class MainViewModel(
         viewModelScope.launch {
             when (val result = authClient.signIn(context)) {
                 is GoogleSignInResult.Success -> {
-                    sessionStore.saveAccount(result.uid, result.displayName)
+                    // Doc 8.4: the Google ID token is what the business backend verifies. The
+                    // local account is saved first so sign-in works even without a backend.
+                    sessionStore.saveAccount(result.uid, result.displayName, result.idToken)
+                    exchangeSessionToken(result.idToken)
                     if (sessionStore.markRegistered(result.uid)) {
                         AnalyticsTracker.trackRegister(context, result.uid, result.displayName.orEmpty())
                     }
@@ -160,9 +168,30 @@ class MainViewModel(
                 }
                 GoogleSignInResult.Cancelled -> Unit
                 is GoogleSignInResult.Failed -> {
+                    // Debug builds only: a misconfigured OAuth client (e.g. a missing SHA-1) is
+                    // diagnosable from logcat; release builds never log sign-in details.
+                    if (BuildConfig.DEBUG) Log.w(LOG_TAG, "Google sign-in failed: ${result.reason}")
                     _message.value = UiMessage(R.string.error_sign_in_failed)
                 }
             }
+        }
+    }
+
+    /**
+     * Exchanges the Google ID token for a backend session (doc 8.4). While the business backend
+     * is not configured this is a no-op: sign-in stays local-only and nothing is sent anywhere.
+     * A backend failure never blocks sign-in; it is only logged in debug builds.
+     */
+    private suspend fun exchangeSessionToken(idToken: String?) {
+        if (idToken.isNullOrBlank() || !authApi.isConfigured) return
+        when (val result = authApi.exchange(idToken)) {
+            is AuthExchangeResult.Success -> sessionStore.saveSessionToken(
+                result.sessionToken,
+                result.expiresAt
+            )
+            AuthExchangeResult.Unavailable -> Unit
+            is AuthExchangeResult.Failed ->
+                if (BuildConfig.DEBUG) Log.w(LOG_TAG, "Auth exchange failed: ${result.reason}")
         }
     }
 
@@ -197,18 +226,25 @@ class MainViewModel(
         }
     }
 
+    private companion object {
+        const val LOG_TAG = "NuraBaby"
+    }
+
     class Factory(
         private val repository: SleepRepository,
         private val careRepository: CareRepository,
         private val sessionStore: SessionStore,
-        private val authClient: GoogleAuthClient
+        private val authClient: GoogleAuthClient,
+        private val authApi: GoogleAuthApi = UnconfiguredGoogleAuthApi()
     ) : ViewModelProvider.Factory {
         override fun <T : ViewModel> create(modelClass: Class<T>): T {
             if (!modelClass.isAssignableFrom(MainViewModel::class.java)) {
                 throw IllegalArgumentException("Unknown ViewModel class: ${modelClass.name}")
             }
             return requireNotNull(
-                modelClass.cast(MainViewModel(repository, careRepository, sessionStore, authClient))
+                modelClass.cast(
+                    MainViewModel(repository, careRepository, sessionStore, authClient, authApi)
+                )
             )
         }
     }
