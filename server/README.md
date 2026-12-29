@@ -1,0 +1,96 @@
+# Nura Baby 服务端（最小版）
+
+最小可用的业务后端，只实现 **Google ID Token 校验与令牌交换**（`docs/开发文档.md` 8.4）。
+
+- 技术栈：Node.js（>= 20）+ 原生 `node:http`，仅依赖 [`jose`](https://github.com/panva/jose) 做 JWT/JWKS 验签。
+- 会话存储在内存中：进程重启后所有会话失效；后续接数据库时替换 `src/sessions.js`。
+- 响应包体统一 `{ code, msg, data }`，**HTTP 状态码恒为 200**，与数据后台约定一致。
+
+## 接口
+
+### `POST /api/auth/google`
+
+把 Google 登录拿到的 ID Token 换成会话令牌。
+
+```json
+// 请求
+{ "idToken": "<Google ID token JWT>" }
+
+// 成功
+{ "code": 0, "msg": "ok", "data": { "uid": "<sub>", "sessionToken": "...", "expiresAt": 1766035000000 } }
+```
+
+校验步骤见 `docs/开发文档.md` 8.4.2：JWKS 验签、`iss`、`aud`、`exp`，通过后取 `sub` 作为 `uid`。
+
+### `GET /api/auth/me`
+
+带 `Authorization: Bearer <sessionToken>`，返回 `{ uid, displayName }`；无效或过期返回 `code=401`。
+
+### `POST /api/auth/signout`
+
+带 `Authorization: Bearer <sessionToken>`，撤销当前会话。
+
+### `GET /api/health`
+
+返回 `{ "code": 0, "msg": "ok", "data": "up" }`。
+
+### `GET /api/sessions`（可选）
+
+需要环境变量 `ADMIN_TOKEN`，且请求带 `Authorization: Bearer <ADMIN_TOKEN>`；返回当前会话数量。
+
+## 错误码
+
+| code | 含义 |
+| --- | --- |
+| `0` | 成功 |
+| `400` | 参数不合法（缺 `idToken`、JSON 不合法、未知路由） |
+| `401` | 令牌无效 / 过期 / `aud` 不匹配 / 会话无效 |
+| `500` | 服务端异常 |
+
+## 配置
+
+复制 `.env.example` 为 `.env` 并填写：
+
+| 变量 | 必填 | 说明 |
+| --- | --- | --- |
+| `GOOGLE_WEB_CLIENT_ID` | 是 | 与客户端 `local.properties` 的 `google.web.client.id` 一致 |
+| `GOOGLE_ALLOWED_AUDIENCES` | 否 | 额外接受的 `aud`，逗号分隔 |
+| `PORT` | 否 | 监听端口，默认 `8080` |
+| `SESSION_TTL_HOURS` | 否 | 会话有效期，默认 `24` |
+| `ADMIN_TOKEN` | 否 | 保护 `/api/sessions`，留空则禁用 |
+
+## 运行
+
+```powershell
+cd server
+npm install
+node --env-file=.env src/server.js
+```
+
+没有 `.env` 时也可以直接用环境变量：
+
+```powershell
+$env:GOOGLE_WEB_CLIENT_ID = 'xxxx.apps.googleusercontent.com'
+npm start
+```
+
+## 测试
+
+```powershell
+cd server
+npm test
+```
+
+测试覆盖：令牌校验的本地失败路径、会话存储、HTTP 路由（用假 verifier，不联网）。
+真实 Google ID Token 的端到端校验需要设备上有 Google 账号登录后取得 token。
+
+## 与客户端的对接
+
+客户端 `app/src/main/java/com/nurababy/app/auth/GoogleAuthApi.kt` 已按本契约预留接口。
+后端部署后：
+
+1. 在 `local.properties` 配置 `auth.base.url=http://<host>:<port>`（或环境变量 `NURA_AUTH_BASE_URL`）。
+2. 实现 `GoogleAuthApi` 的 HTTP 版本（OkHttp 调用 `POST /api/auth/google`）。
+3. 把 `MainViewModel.Factory` 的 `authApi` 从 `UnconfiguredGoogleAuthApi` 换成真实实现。
+
+> 注意：**上线前必须使用 HTTPS**，不要在公网用明文 HTTP 传输 ID Token。

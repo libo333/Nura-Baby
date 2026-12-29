@@ -9,3 +9,5 @@ local.properties
 key.properties
 .externalNativeBuild/
 .cxx/
+server/node_modules/
+server/.env

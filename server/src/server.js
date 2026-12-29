@@ -1,0 +1,165 @@
+import { createServer } from 'node:http';
+import { loadConfig } from './config.js';
+import { createGoogleTokenVerifier, TokenVerificationError } from './googleToken.js';
+import { SessionStore, safeEqual } from './sessions.js';
+
+const MAX_BODY_BYTES = 16 * 1024;
+const JSON_HEADERS = { 'Content-Type': 'application/json; charset=utf-8' };
+
+/**
+ * Builds the HTTP server. Every response uses the fixed envelope
+ * `{ code, msg, data }` and HTTP status 200 (dev doc 8.4.4), so success is decided by `code`.
+ *
+ * Routes:
+ * - POST /api/auth/google  { idToken } -> { uid, sessionToken, expiresAt }
+ * - GET  /api/auth/me      Authorization: Bearer <sessionToken> -> { uid, displayName }
+ * - POST /api/auth/signout Authorization: Bearer <sessionToken> -> null
+ * - GET  /api/health       -> "up"
+ * - GET  /api/sessions     (optional ADMIN_TOKEN) -> count
+ */
+export function createAuthServer({ config, verifier, sessions }) {
+  const verifyGoogleIdToken = verifier ?? createGoogleTokenVerifier({
+    audience: config.googleWebClientId,
+    allowedAudiences: config.allowedAudiences,
+  });
+  const store = sessions ?? new SessionStore(config.sessionTtlMs);
+
+  const server = createServer((req, res) => {
+    handleRequest(req, res, { config, verifyGoogleIdToken, store }).catch((error) => {
+      console.error('unhandled request error', error);
+      send(res, 500, 'server error', null);
+    });
+  });
+
+  return { server, store };
+}
+
+async function handleRequest(req, res, context) {
+  const url = new URL(req.url ?? '/', 'http://localhost');
+  const path = url.pathname;
+  const method = req.method ?? 'GET';
+
+  if (method === 'GET' && path === '/api/health') {
+    send(res, 0, 'ok', 'up');
+    return;
+  }
+
+  if (method === 'POST' && path === '/api/auth/google') {
+    const body = await readJsonBody(req);
+    if (body === null) {
+      send(res, 400, 'invalid json body', null);
+      return;
+    }
+    const idToken = typeof body.idToken === 'string' ? body.idToken : '';
+    try {
+      const identity = await context.verifyGoogleIdToken(idToken);
+      const { sessionToken, expiresAt } = context.store.create(identity.uid, identity.name);
+      send(res, 0, 'ok', { uid: identity.uid, sessionToken, expiresAt });
+    } catch (error) {
+      if (error instanceof TokenVerificationError) {
+        send(res, error.code, error.message, null);
+      } else {
+        console.error('auth exchange failed', error);
+        send(res, 500, 'server error', null);
+      }
+    }
+    return;
+  }
+
+  if (method === 'GET' && path === '/api/auth/me') {
+    const session = context.store.get(bearerToken(req));
+    if (!session) {
+      send(res, 401, 'invalid or expired session', null);
+      return;
+    }
+    send(res, 0, 'ok', { uid: session.uid, displayName: session.displayName });
+    return;
+  }
+
+  if (method === 'POST' && path === '/api/auth/signout') {
+    const token = bearerToken(req);
+    const removed = context.store.delete(token);
+    if (!removed) {
+      send(res, 401, 'invalid or expired session', null);
+      return;
+    }
+    send(res, 0, 'ok', null);
+    return;
+  }
+
+  if (method === 'GET' && path === '/api/sessions') {
+    if (!context.config.adminToken) {
+      send(res, 401, 'not found', null);
+      return;
+    }
+    if (!safeEqual(bearerToken(req), context.config.adminToken)) {
+      send(res, 401, 'bad admin token', null);
+      return;
+    }
+    send(res, 0, 'ok', { count: context.store.size });
+    return;
+  }
+
+  send(res, 400, 'not found', null);
+}
+
+function bearerToken(req) {
+  const header = req.headers.authorization ?? '';
+  const match = /^Bearer\s+(.+)$/i.exec(header.trim());
+  return match ? match[1].trim() : '';
+}
+
+/** Reads a JSON body up to [MAX_BODY_BYTES]; returns null when the body is not valid JSON. */
+function readJsonBody(req) {
+  return new Promise((resolve) => {
+    const chunks = [];
+    let size = 0;
+    let tooLarge = false;
+    req.on('data', (chunk) => {
+      size += chunk.length;
+      if (size > MAX_BODY_BYTES) {
+        tooLarge = true;
+        return;
+      }
+      chunks.push(chunk);
+    });
+    req.on('end', () => {
+      if (tooLarge) {
+        resolve(null);
+        return;
+      }
+      try {
+        const text = Buffer.concat(chunks).toString('utf8');
+        resolve(text.trim() === '' ? {} : JSON.parse(text));
+      } catch {
+        resolve(null);
+      }
+    });
+    req.on('error', () => resolve(null));
+  });
+}
+
+function send(res, code, msg, data) {
+  const body = JSON.stringify({ code, msg, data });
+  res.writeHead(200, { ...JSON_HEADERS, 'Content-Length': Buffer.byteLength(body) });
+  res.end(body);
+}
+
+// Start the server when this file is executed directly (`node src/server.js`).
+const isMain = process.argv[1] && import.meta.url === new URL(`file://${process.argv[1]}`).href;
+if (isMain) {
+  const config = loadConfig();
+  const { server, store } = createAuthServer({ config });
+  server.listen(config.port, () => {
+    console.log(`nura-baby-server listening on :${config.port}`);
+    console.log(`accepted audience: ${config.googleWebClientId}`);
+    console.log(`session ttl: ${config.sessionTtlMs / 3600000}h`);
+  });
+  const shutdown = () => {
+    console.log(`shutting down, ${store.size} active session(s)`);
+    server.close(() => process.exit(0));
+    setTimeout(() => process.exit(0), 5000).unref();
+  };
+  process.on('SIGINT', shutdown);
+  process.on('SIGTERM', shutdown);
+}

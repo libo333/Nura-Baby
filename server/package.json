@@ -1,0 +1,17 @@
+{
+  "name": "nura-baby-server",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Minimal Nura Baby auth backend: exchanges a Google ID token for a session token (dev doc 8.4).",
+  "type": "module",
+  "engines": {
+    "node": ">=20"
+  },
+  "scripts": {
+    "start": "node src/server.js",
+    "test": "node --test \"test/*.test.js\""
+  },
+  "dependencies": {
+    "jose": "^6.1.0"
+  }
+}
