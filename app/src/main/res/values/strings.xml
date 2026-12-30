@@ -119,4 +119,14 @@
     <string name="sign_out">Sign out</string>
     <string name="account_sign_in_unavailable">Google sign-in is not configured in this build.</string>
     <string name="error_sign_in_failed">Google sign-in failed. Please try again.</string>
+    <string name="sync_title">Data sync</string>
+    <string name="sync_never">Not synced yet</string>
+    <string name="sync_last_at">Last synced: %1$s</string>
+    <string name="sync_pending_count">%1$d record(s) waiting to sync</string>
+    <string name="sync_pending_none">Everything is synced</string>
+    <string name="sync_now">Sync now</string>
+    <string name="sync_in_progress">Syncing…</string>
+    <string name="sync_failed">Sync failed: %1$s</string>
+    <string name="sync_sign_in_required">Sign in to sync your records</string>
+    <string name="sync_session_expired">Session expired. Please sign in again.</string>
 </resources>

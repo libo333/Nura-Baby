@@ -24,6 +24,8 @@ import com.nurababy.app.data.CareRepository
 import com.nurababy.app.data.CareType
 import com.nurababy.app.data.SleepRecordEntity
 import com.nurababy.app.data.SleepRepository
+import com.nurababy.app.data.sync.SyncEngine
+import com.nurababy.app.data.sync.SyncOutcome
 import com.nurababy.app.data.sync.SyncScheduler
 import java.time.LocalDate
 import kotlinx.coroutines.CancellationException
@@ -59,12 +61,23 @@ data class AccountState(
     val isSignedIn: Boolean get() = !uid.isNullOrBlank()
 }
 
+/** Cloud sync state shown on the profile screen (doc 5.4). */
+data class SyncStatus(
+    val syncing: Boolean = false,
+    val lastSyncedAt: Long? = null,
+    val pendingCount: Int = 0,
+    val failedReason: String? = null
+) {
+    val hasFailed: Boolean get() = failedReason != null
+}
+
 class MainViewModel(
     private val repository: SleepRepository,
     private val careRepository: CareRepository,
     private val sessionStore: SessionStore,
     private val authClient: GoogleAuthClient,
-    private val authApi: GoogleAuthApi
+    private val authApi: GoogleAuthApi,
+    private val syncEngine: SyncEngine? = null
 ) : ViewModel() {
     /** Sign-in is only offered when a server client id was configured for this build. */
     val isSignInAvailable: Boolean get() = authClient.isConfigured
@@ -73,6 +86,9 @@ class MainViewModel(
         sessionStore.currentAccount()?.toAccountState() ?: AccountState()
     )
     val account: StateFlow<AccountState> = _account
+
+    private val _syncStatus = MutableStateFlow(SyncStatus())
+    val syncStatus: StateFlow<SyncStatus> = _syncStatus
 
     val uiState: StateFlow<HomeUiState> =
         combine(
@@ -166,6 +182,9 @@ class MainViewModel(
                     // Contract 3.2: right after register, send one more active carrying the uid.
                     AnalyticsTracker.trackActive(context)
                     _account.value = AccountState(uid = result.uid, displayName = result.displayName)
+                    // Doc 8.3: attach the local profile to the account silently when the account
+                    // has no data yet; only ask the user when both sides have records.
+                    syncEngine?.attachLocalProfile(result.uid)
                     // Doc 5.4: sync right after sign-in, and register the periodic background sync.
                     SyncScheduler.syncNow(context)
                     SyncScheduler.schedulePeriodic(context)
@@ -202,6 +221,40 @@ class MainViewModel(
     fun signOut() {
         sessionStore.clearAccount()
         _account.value = AccountState()
+        _syncStatus.value = SyncStatus()
+    }
+
+    /** Manual "Sync now" from the profile screen (doc 5.4). No-op while signed out. */
+    fun syncNow() {
+        val token = sessionStore.currentSessionToken() ?: return
+        val engine = syncEngine ?: return
+        viewModelScope.launch {
+            _syncStatus.value = _syncStatus.value.copy(syncing = true, failedReason = null)
+            when (val outcome = engine.sync(token)) {
+                is SyncOutcome.Synced -> _syncStatus.value = SyncStatus(
+                    syncing = false,
+                    lastSyncedAt = System.currentTimeMillis(),
+                    pendingCount = engine.pendingCount()
+                )
+                SyncOutcome.Unauthorized -> _syncStatus.value = SyncStatus(
+                    syncing = false,
+                    failedReason = REASON_SESSION_EXPIRED
+                )
+                SyncOutcome.NotConfigured -> _syncStatus.value = SyncStatus(syncing = false)
+                is SyncOutcome.Failed -> _syncStatus.value = SyncStatus(
+                    syncing = false,
+                    failedReason = outcome.reason
+                )
+            }
+        }
+    }
+
+    /** Refreshes the pending count shown on the profile screen. */
+    fun refreshSyncStatus() {
+        val engine = syncEngine ?: return
+        viewModelScope.launch {
+            _syncStatus.value = _syncStatus.value.copy(pendingCount = engine.pendingCount())
+        }
     }
 
     private fun StoredAccount.toAccountState(): AccountState =
@@ -232,6 +285,7 @@ class MainViewModel(
 
     private companion object {
         const val LOG_TAG = "NuraBaby"
+        const val REASON_SESSION_EXPIRED = "session_expired"
     }
 
     class Factory(
@@ -239,7 +293,8 @@ class MainViewModel(
         private val careRepository: CareRepository,
         private val sessionStore: SessionStore,
         private val authClient: GoogleAuthClient,
-        private val authApi: GoogleAuthApi = UnconfiguredGoogleAuthApi()
+        private val authApi: GoogleAuthApi = UnconfiguredGoogleAuthApi(),
+        private val syncEngine: SyncEngine? = null
     ) : ViewModelProvider.Factory {
         override fun <T : ViewModel> create(modelClass: Class<T>): T {
             if (!modelClass.isAssignableFrom(MainViewModel::class.java)) {
@@ -247,7 +302,14 @@ class MainViewModel(
             }
             return requireNotNull(
                 modelClass.cast(
-                    MainViewModel(repository, careRepository, sessionStore, authClient, authApi)
+                    MainViewModel(
+                        repository,
+                        careRepository,
+                        sessionStore,
+                        authClient,
+                        authApi,
+                        syncEngine
+                    )
                 )
             )
         }

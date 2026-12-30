@@ -96,6 +96,7 @@ fun NuraBabyApp(viewModel: MainViewModel) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
     val message by viewModel.message.collectAsStateWithLifecycle()
     val account by viewModel.account.collectAsStateWithLifecycle()
+    val syncStatus by viewModel.syncStatus.collectAsStateWithLifecycle()
     val snackbarHostState = remember { SnackbarHostState() }
     var selectedTab by remember { mutableStateOf(AppTab.TODAY) }
     var showBabyEditor by remember { mutableStateOf(false) }
@@ -226,9 +227,11 @@ fun NuraBabyApp(viewModel: MainViewModel) {
                     modifier = Modifier.padding(padding),
                     baby = checkNotNull(state.baby),
                     account = account,
+                    syncStatus = syncStatus,
                     signInAvailable = viewModel.isSignInAvailable,
                     onSignIn = { viewModel.signIn(context) },
                     onSignOut = { viewModel.signOut() },
+                    onSyncNow = { viewModel.syncNow() },
                     onEdit = { showBabyEditor = true }
                 )
 
@@ -586,9 +589,11 @@ private fun ProfileScreen(
     modifier: Modifier,
     baby: BabyEntity,
     account: AccountState,
+    syncStatus: SyncStatus,
     signInAvailable: Boolean,
     onSignIn: () -> Unit,
     onSignOut: () -> Unit,
+    onSyncNow: () -> Unit,
     onEdit: () -> Unit
 ) {
     Column(
@@ -659,7 +664,73 @@ private fun ProfileScreen(
                 )
             }
         }
+        SyncCard(
+            account = account,
+            status = syncStatus,
+            onSyncNow = onSyncNow
+        )
         Text(stringResource(R.string.local_storage_note), style = MaterialTheme.typography.bodySmall)
+    }
+}
+
+@Composable
+private fun SyncCard(
+    account: AccountState,
+    status: SyncStatus,
+    onSyncNow: () -> Unit
+) {
+    Card(modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(20.dp)) {
+        Column(Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            Text(
+                text = stringResource(R.string.sync_title),
+                style = MaterialTheme.typography.titleMedium
+            )
+            if (!account.isSignedIn) {
+                Text(
+                    text = stringResource(R.string.sync_sign_in_required),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+                return@Column
+            }
+            Text(
+                text = if (status.syncing) {
+                    stringResource(R.string.sync_in_progress)
+                } else if (status.lastSyncedAt != null) {
+                    stringResource(R.string.sync_last_at, formatSyncTime(status.lastSyncedAt))
+                } else {
+                    stringResource(R.string.sync_never)
+                },
+                style = MaterialTheme.typography.bodyMedium
+            )
+            Text(
+                text = if (status.pendingCount > 0) {
+                    stringResource(R.string.sync_pending_count, status.pendingCount)
+                } else {
+                    stringResource(R.string.sync_pending_none)
+                },
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+            status.failedReason?.let { reason ->
+                Text(
+                    text = if (reason == "session_expired") {
+                        stringResource(R.string.sync_session_expired)
+                    } else {
+                        stringResource(R.string.sync_failed, reason)
+                    },
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.error
+                )
+            }
+            OutlinedButton(
+                onClick = onSyncNow,
+                enabled = !status.syncing,
+                modifier = Modifier.fillMaxWidth().heightIn(min = 56.dp)
+            ) {
+                Text(stringResource(R.string.sync_now))
+            }
+        }
     }
 }
 

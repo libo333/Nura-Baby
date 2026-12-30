@@ -14,6 +14,9 @@ import com.nurababy.app.auth.UnconfiguredGoogleAuthApi
 import com.nurababy.app.data.AppDatabase
 import com.nurababy.app.data.CareRepository
 import com.nurababy.app.data.SleepRepository
+import com.nurababy.app.data.sync.SyncApi
+import com.nurababy.app.data.sync.SyncCursorStore
+import com.nurababy.app.data.sync.SyncEngine
 import com.nurababy.app.data.sync.SyncScheduler
 import com.nurababy.app.ui.MainViewModel
 import com.nurababy.app.ui.NuraBabyApp
@@ -26,7 +29,12 @@ class MainActivity : ComponentActivity() {
             careRepository = CareRepository(database),
             sessionStore = SessionStore(applicationContext),
             authClient = GoogleAuthClient(BuildConfig.GOOGLE_WEB_CLIENT_ID),
-            authApi = authApi()
+            authApi = authApi(),
+            syncEngine = SyncEngine(
+                database = database,
+                api = SyncApi(BuildConfig.AUTH_BASE_URL),
+                cursorStore = SyncCursorStore(applicationContext)
+            )
         )
     }
 

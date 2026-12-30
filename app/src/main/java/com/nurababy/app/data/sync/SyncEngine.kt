@@ -23,6 +23,49 @@ class SyncEngine(
     private val sleepDao = database.sleepRecordDao()
     private val careDao = database.careRecordDao()
 
+    /**
+     * Doc 8.3: after sign-in, attach the local profile to the account without prompting.
+     *
+     * The server's pull response is the source of truth for "does this uid already have data".
+     * When the account has no baby profile yet, the local baby row gets `ownerUid = uid` so the
+     * next push uploads it. When the account already has one AND the device also has local data,
+     * [needsMergeChoice] returns true and the UI asks the user (doc 8.3.2).
+     *
+     * @returns true when the local profile was attached to [uid]
+     */
+    suspend fun attachLocalProfile(uid: String): Boolean {
+        val baby = babyDao.getBaby() ?: return false
+        if (baby.ownerUid.isNotBlank()) return false
+        babyDao.setOwner(baby.id, uid)
+        return true
+    }
+
+    /**
+     * True when both sides have data: the account already has a baby profile on the server AND
+     * this device has local records. Only then does doc 8.3 ask the user to choose.
+     */
+    suspend fun needsMergeChoice(sessionToken: String): Boolean {
+        if (sessionToken.isBlank()) return false
+        val localBaby = babyDao.getBaby() ?: return false
+        val pulled = when (val result = api.pull(sessionToken, 0L)) {
+            is SyncResult.Success -> result.value
+            else -> return false
+        }
+        return SyncMerge.needsMergeChoice(pulled.babies.size, localBaby.ownerUid)
+    }
+
+    /** True when this device holds records that were never uploaded to an account. */
+    suspend fun hasLocalData(): Boolean =
+        babyDao.getBaby()?.let { it.ownerUid.isBlank() } == true ||
+            sleepDao.getPendingForSync().isNotEmpty() ||
+            careDao.getPendingForSync().isNotEmpty()
+
+    /** Number of local records still waiting to be uploaded (shown on the profile screen). */
+    suspend fun pendingCount(): Int =
+        babyDao.getAllForSync().count { it.ownerUid.isNotBlank() } +
+            sleepDao.getPendingForSync().size +
+            careDao.getPendingForSync().size
+
     suspend fun sync(sessionToken: String): SyncOutcome {
         if (!api.isConfigured) return SyncOutcome.NotConfigured
         if (sessionToken.isBlank()) return SyncOutcome.Unauthorized

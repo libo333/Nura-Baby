@@ -46,6 +46,9 @@ fun formatDuration(milliseconds: Long): String {
     return if (hours > 0) "${hours}h ${minutes}min" else "${minutes}min"
 }
 
+/** Formats a sync timestamp for the profile screen ("2026-12-30 17:45"). */
+fun formatSyncTime(epochMillis: Long): String = epochMillis.toLocalDateTimeInput()
+
 fun calculateTodaySleep(records: List<SleepRecordEntity>, now: Long): Long {
     val zone = ZoneId.systemDefault()
     val today = Instant.ofEpochMilli(now).atZone(zone).toLocalDate()
