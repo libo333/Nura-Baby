@@ -6,8 +6,11 @@ import androidx.activity.compose.setContent
 import androidx.activity.viewModels
 import androidx.lifecycle.ViewModelProvider
 import com.nurababy.app.analytics.AnalyticsTracker
+import com.nurababy.app.auth.GoogleAuthApi
 import com.nurababy.app.auth.GoogleAuthClient
+import com.nurababy.app.auth.OkHttpGoogleAuthApi
 import com.nurababy.app.auth.SessionStore
+import com.nurababy.app.auth.UnconfiguredGoogleAuthApi
 import com.nurababy.app.data.AppDatabase
 import com.nurababy.app.data.CareRepository
 import com.nurababy.app.data.SleepRepository
@@ -21,9 +24,21 @@ class MainActivity : ComponentActivity() {
             repository = SleepRepository(database),
             careRepository = CareRepository(database),
             sessionStore = SessionStore(applicationContext),
-            authClient = GoogleAuthClient(BuildConfig.GOOGLE_WEB_CLIENT_ID)
+            authClient = GoogleAuthClient(BuildConfig.GOOGLE_WEB_CLIENT_ID),
+            authApi = authApi()
         )
     }
+
+    /**
+     * Doc 8.4: use the business backend when `auth.base.url` was configured for this build,
+     * otherwise sign-in stays local-only and no token is ever sent anywhere.
+     */
+    private fun authApi(): GoogleAuthApi =
+        if (BuildConfig.AUTH_BASE_URL.isBlank()) {
+            UnconfiguredGoogleAuthApi()
+        } else {
+            OkHttpGoogleAuthApi(BuildConfig.AUTH_BASE_URL)
+        }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)

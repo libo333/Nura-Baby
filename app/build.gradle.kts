@@ -19,6 +19,8 @@ val statsTrackKey: String =
     localProperties.getProperty("stats.track.key") ?: System.getenv("NURA_STATS_TRACK_KEY") ?: ""
 val googleWebClientId: String =
     localProperties.getProperty("google.web.client.id") ?: System.getenv("NURA_GOOGLE_WEB_CLIENT_ID") ?: ""
+val authBaseUrl: String =
+    localProperties.getProperty("auth.base.url") ?: System.getenv("NURA_AUTH_BASE_URL") ?: ""
 
 // Release signing key: key.properties and *.jks / *.keystore are git-ignored, never committed.
 val keyProperties = Properties().apply {
@@ -54,6 +56,7 @@ android {
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         buildConfigField("String", "STATS_TRACK_KEY", "\"$statsTrackKey\"")
         buildConfigField("String", "GOOGLE_WEB_CLIENT_ID", "\"$googleWebClientId\"")
+        buildConfigField("String", "AUTH_BASE_URL", "\"$authBaseUrl\"")
     }
 
     buildFeatures {
