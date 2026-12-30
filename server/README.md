@@ -34,6 +34,52 @@
 
 返回 `{ "code": 0, "msg": "ok", "data": "up" }`。
 
+### `POST /api/sync/push`
+
+带 `Authorization: Bearer <sessionToken>`，批量上传本地变更（文档 11.3 / 17.4）。
+
+```json
+// 请求
+{
+  "babies": [ { "id": "...", "name": "Mia", "birthDate": "2026-01-01", "sex": "FEMALE",
+                "profileImageUrl": null, "createdAt": 1, "updatedAt": 1, "deletedAt": null } ],
+  "sleepRecords": [ { "id": "...", "babyId": "...", "type": "NAP", "startedAt": 2, "endedAt": 3,
+                      "source": "MANUAL", "note": null, "isDeleted": false,
+                      "createdAt": 2, "updatedAt": 2 } ],
+  "careRecords": [ { "id": "...", "babyId": "...", "type": "FEEDING", "startedAt": 4, "endedAt": null,
+                     "value": 120, "unit": "ml", "note": null, "isDeleted": false,
+                     "createdAt": 4, "updatedAt": 4 } ]
+}
+
+// 成功
+{ "code": 0, "msg": "ok", "data": {
+    "results": {
+      "babies": [ { "id": "...", "status": "applied", "updatedAt": 1 } ],
+      "sleepRecords": [ { "id": "...", "status": "conflict", "updatedAt": 9 } ],
+      "careRecords": []
+    },
+    "serverTime": 1798703410679
+} }
+```
+
+- 冲突规则：`updatedAt` 大者胜；服务端版本更新时返回 `status: "conflict"`，客户端保留服务端版本。
+- 幂等：同一 `id` + 同一 `updatedAt` 重复推送只应用一次。
+- 归属隔离：`uid` 由会话决定，一个账号不能覆盖另一个账号的记录。
+- 软删除：`isDeleted` / `deletedAt` 作为墓碑同步。
+
+### `GET /api/sync/pull?since=<cursor>`
+
+带 `Authorization: Bearer <sessionToken>`，增量拉取 `updatedAt > since` 的记录。
+
+```json
+{ "code": 0, "msg": "ok", "data": {
+    "cursor": 1798703410679,
+    "babies": [ ... ], "sleepRecords": [ ... ], "careRecords": [ ... ]
+} }
+```
+
+`cursor` 为服务端时间戳，客户端保存后作为下次的 `since`。
+
 ### `GET /api/sessions`（可选）
 
 需要环境变量 `ADMIN_TOKEN`，且请求带 `Authorization: Bearer <ADMIN_TOKEN>`；返回当前会话数量。
@@ -58,6 +104,7 @@
 | `PORT` | 否 | 监听端口，默认 `8080` |
 | `SESSION_TTL_HOURS` | 否 | 会话有效期，默认 `24` |
 | `ADMIN_TOKEN` | 否 | 保护 `/api/sessions`，留空则禁用 |
+| `SYNC_DB_PATH` | 否 | 云同步 SQLite 文件，默认 `./data/nura.db` |
 
 ## 运行
 
@@ -95,6 +142,7 @@ docker run -d --name nura-baby-server \
   --restart unless-stopped \
   --memory=256m \
   -p 127.0.0.1:19080:8080 \
+  -v /opt/nura-baby-server/data:/app/data \
   --env-file .env \
   nura-baby-server:latest
 

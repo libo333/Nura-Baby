@@ -15,6 +15,7 @@ export function loadConfig(env = process.env) {
 
   const port = parsePositiveInt(env.PORT, 8080, 'PORT');
   const sessionTtlHours = parsePositiveInt(env.SESSION_TTL_HOURS, 24, 'SESSION_TTL_HOURS');
+  const syncDbPath = (env.SYNC_DB_PATH ?? '').trim() || './data/nura.db';
 
   return {
     googleWebClientId,
@@ -22,6 +23,7 @@ export function loadConfig(env = process.env) {
     port,
     sessionTtlMs: sessionTtlHours * 60 * 60 * 1000,
     adminToken: (env.ADMIN_TOKEN ?? '').trim(),
+    syncDbPath,
   };
 }
 

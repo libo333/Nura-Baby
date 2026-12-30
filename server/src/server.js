@@ -2,6 +2,7 @@ import { createServer } from 'node:http';
 import { loadConfig } from './config.js';
 import { createGoogleTokenVerifier, TokenVerificationError } from './googleToken.js';
 import { SessionStore, safeEqual } from './sessions.js';
+import { SyncStore } from './syncStore.js';
 
 const MAX_BODY_BYTES = 16 * 1024;
 const JSON_HEADERS = { 'Content-Type': 'application/json; charset=utf-8' };
@@ -14,24 +15,27 @@ const JSON_HEADERS = { 'Content-Type': 'application/json; charset=utf-8' };
  * - POST /api/auth/google  { idToken } -> { uid, sessionToken, expiresAt }
  * - GET  /api/auth/me      Authorization: Bearer <sessionToken> -> { uid, displayName }
  * - POST /api/auth/signout Authorization: Bearer <sessionToken> -> null
+ * - POST /api/sync/push    Authorization: Bearer <sessionToken> { babies, sleepRecords, careRecords }
+ * - GET  /api/sync/pull    Authorization: Bearer <sessionToken> ?since=<cursor>
  * - GET  /api/health       -> "up"
  * - GET  /api/sessions     (optional ADMIN_TOKEN) -> count
  */
-export function createAuthServer({ config, verifier, sessions }) {
+export function createAuthServer({ config, verifier, sessions, syncStore }) {
   const verifyGoogleIdToken = verifier ?? createGoogleTokenVerifier({
     audience: config.googleWebClientId,
     allowedAudiences: config.allowedAudiences,
   });
   const store = sessions ?? new SessionStore(config.sessionTtlMs);
+  const sync = syncStore ?? new SyncStore(config.syncDbPath ?? ':memory:');
 
   const server = createServer((req, res) => {
-    handleRequest(req, res, { config, verifyGoogleIdToken, store }).catch((error) => {
+    handleRequest(req, res, { config, verifyGoogleIdToken, store, sync }).catch((error) => {
       console.error('unhandled request error', error);
       send(res, 500, 'server error', null);
     });
   });
 
-  return { server, store };
+  return { server, store, sync };
 }
 
 async function handleRequest(req, res, context) {
@@ -100,6 +104,49 @@ async function handleRequest(req, res, context) {
     return;
   }
 
+  if (method === 'POST' && path === '/api/sync/push') {
+    const session = context.store.get(bearerToken(req));
+    if (!session) {
+      send(res, 401, 'invalid or expired session', null);
+      return;
+    }
+    const body = await readJsonBody(req);
+    if (body === null) {
+      send(res, 400, 'invalid json body', null);
+      return;
+    }
+    try {
+      const results = context.sync.push(session.uid, body);
+      send(res, 0, 'ok', { results, serverTime: Date.now() });
+    } catch (error) {
+      console.error('sync push failed', error);
+      send(res, 500, 'server error', null);
+    }
+    return;
+  }
+
+  if (method === 'GET' && path === '/api/sync/pull') {
+    const session = context.store.get(bearerToken(req));
+    if (!session) {
+      send(res, 401, 'invalid or expired session', null);
+      return;
+    }
+    const sinceRaw = url.searchParams.get('since');
+    const since = sinceRaw === null ? 0 : Number(sinceRaw);
+    if (!Number.isFinite(since) || since < 0) {
+      send(res, 400, 'since must be a non-negative number', null);
+      return;
+    }
+    try {
+      const rows = context.sync.pull(session.uid, since);
+      send(res, 0, 'ok', { cursor: Date.now(), ...rows });
+    } catch (error) {
+      console.error('sync pull failed', error);
+      send(res, 500, 'server error', null);
+    }
+    return;
+  }
+
   send(res, 400, 'not found', null);
 }
 
@@ -149,15 +196,19 @@ function send(res, code, msg, data) {
 const isMain = process.argv[1] && import.meta.url === new URL(`file://${process.argv[1]}`).href;
 if (isMain) {
   const config = loadConfig();
-  const { server, store } = createAuthServer({ config });
+  const { server, store, sync } = createAuthServer({ config });
   server.listen(config.port, () => {
     console.log(`nura-baby-server listening on :${config.port}`);
     console.log(`accepted audience: ${config.googleWebClientId}`);
     console.log(`session ttl: ${config.sessionTtlMs / 3600000}h`);
+    console.log(`sync db: ${config.syncDbPath}`);
   });
   const shutdown = () => {
     console.log(`shutting down, ${store.size} active session(s)`);
-    server.close(() => process.exit(0));
+    server.close(() => {
+      sync.close();
+      process.exit(0);
+    });
     setTimeout(() => process.exit(0), 5000).unref();
   };
   process.on('SIGINT', shutdown);

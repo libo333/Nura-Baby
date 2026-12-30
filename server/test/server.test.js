@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { createAuthServer } from '../src/server.js';
 import { TokenVerificationError } from '../src/googleToken.js';
 import { SessionStore } from '../src/sessions.js';
+import { SyncStore } from '../src/syncStore.js';
 
 const baseConfig = {
   googleWebClientId: 'test-client-id.apps.googleusercontent.com',
@@ -10,6 +11,7 @@ const baseConfig = {
   port: 0,
   sessionTtlMs: 60_000,
   adminToken: 'admin-secret',
+  syncDbPath: ':memory:',
 };
 
 async function withServer(run) {
@@ -23,14 +25,16 @@ async function withServer(run) {
     throw new TokenVerificationError(401, 'invalid id token');
   };
   const sessions = new SessionStore(baseConfig.sessionTtlMs, () => 1_000);
-  const { server } = createAuthServer({ config: baseConfig, verifier, sessions });
+  const syncStore = new SyncStore(':memory:');
+  const { server } = createAuthServer({ config: baseConfig, verifier, sessions, syncStore });
   await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
   const { port } = server.address();
   const base = `http://127.0.0.1:${port}`;
   try {
-    await run({ base, sessions });
+    await run({ base, sessions, syncStore });
   } finally {
     await new Promise((resolve) => server.close(resolve));
+    syncStore.close();
   }
 }
 
@@ -131,5 +135,54 @@ test('unknown route is 400 not found', async () => {
   await withServer(async ({ base }) => {
     const json = await (await fetch(`${base}/nope`)).json();
     assert.equal(json.code, 400);
+  });
+});
+
+test('sync push then pull round trip with a session', async () => {
+  await withServer(async ({ base }) => {
+    const exchanged = await postJson(`${base}/api/auth/google`, { idToken: 'good-token' });
+    const token = exchanged.data.sessionToken;
+
+    const pushed = await postJson(
+      `${base}/api/sync/push`,
+      {
+        babies: [{ id: 'b1', name: 'Mia', birthDate: '2026-01-01', sex: 'FEMALE', createdAt: 1, updatedAt: 1 }],
+        sleepRecords: [{ id: 's1', babyId: 'b1', type: 'NAP', startedAt: 2, endedAt: 3, source: 'MANUAL', isDeleted: false, createdAt: 2, updatedAt: 2 }],
+        careRecords: [],
+      },
+      { Authorization: `Bearer ${token}` }
+    );
+    assert.equal(pushed.code, 0);
+    assert.equal(pushed.data.results.babies[0].status, 'applied');
+    assert.equal(typeof pushed.data.serverTime, 'number');
+
+    const pulled = await (
+      await fetch(`${base}/api/sync/pull?since=0`, { headers: { Authorization: `Bearer ${token}` } })
+    ).json();
+    assert.equal(pulled.code, 0);
+    assert.equal(pulled.data.babies.length, 1);
+    assert.equal(pulled.data.sleepRecords.length, 1);
+    assert.equal(typeof pulled.data.cursor, 'number');
+  });
+});
+
+test('sync endpoints require a session', async () => {
+  await withServer(async ({ base }) => {
+    const push = await postJson(`${base}/api/sync/push`, { babies: [] });
+    assert.equal(push.code, 401);
+
+    const pull = await (await fetch(`${base}/api/sync/pull?since=0`)).json();
+    assert.equal(pull.code, 401);
+  });
+});
+
+test('sync pull rejects a negative cursor', async () => {
+  await withServer(async ({ base }) => {
+    const exchanged = await postJson(`${base}/api/auth/google`, { idToken: 'good-token' });
+    const token = exchanged.data.sessionToken;
+    const pull = await (
+      await fetch(`${base}/api/sync/pull?since=-5`, { headers: { Authorization: `Bearer ${token}` } })
+    ).json();
+    assert.equal(pull.code, 400);
   });
 });
