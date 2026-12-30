@@ -84,6 +84,27 @@ npm test
 测试覆盖：令牌校验的本地失败路径、会话存储、HTTP 路由（用假 verifier，不联网）。
 真实 Google ID Token 的端到端校验需要设备上有 Google 账号登录后取得 token。
 
+## Docker 部署
+
+```bash
+# 构建
+docker build -t nura-baby-server:latest .
+
+# 运行（只绑定本机端口，由 nginx 做 HTTPS 反向代理）
+docker run -d --name nura-baby-server \
+  --restart unless-stopped \
+  --memory=256m \
+  -p 127.0.0.1:19080:8080 \
+  --env-file .env \
+  nura-baby-server:latest
+
+# 验证
+curl http://127.0.0.1:19080/api/health
+```
+
+`.env` 必须包含 `GOOGLE_WEB_CLIENT_ID`（见 `.env.example`）。容器内监听 `8080`，
+宿主机映射到 `127.0.0.1:19080`，再由 nginx 在 `443` 上终止 TLS 并反向代理。
+
 ## 与客户端的对接
 
 客户端 `app/src/main/java/com/nurababy/app/auth/GoogleAuthApi.kt` 已按本契约预留接口。
