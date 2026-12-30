@@ -14,6 +14,7 @@ import com.nurababy.app.auth.UnconfiguredGoogleAuthApi
 import com.nurababy.app.data.AppDatabase
 import com.nurababy.app.data.CareRepository
 import com.nurababy.app.data.SleepRepository
+import com.nurababy.app.data.sync.SyncScheduler
 import com.nurababy.app.ui.MainViewModel
 import com.nurababy.app.ui.NuraBabyApp
 
@@ -51,5 +52,7 @@ class MainActivity : ComponentActivity() {
         super.onResume()
         // Cold start and every return to the foreground report one `active` event.
         AnalyticsTracker.trackActive(this)
+        // Keeps the periodic sync registered across app updates (no-op while signed out).
+        SyncScheduler.schedulePeriodic(this)
     }
 }

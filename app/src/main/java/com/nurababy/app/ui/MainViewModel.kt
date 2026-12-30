@@ -24,6 +24,7 @@ import com.nurababy.app.data.CareRepository
 import com.nurababy.app.data.CareType
 import com.nurababy.app.data.SleepRecordEntity
 import com.nurababy.app.data.SleepRepository
+import com.nurababy.app.data.sync.SyncScheduler
 import java.time.LocalDate
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -165,6 +166,9 @@ class MainViewModel(
                     // Contract 3.2: right after register, send one more active carrying the uid.
                     AnalyticsTracker.trackActive(context)
                     _account.value = AccountState(uid = result.uid, displayName = result.displayName)
+                    // Doc 5.4: sync right after sign-in, and register the periodic background sync.
+                    SyncScheduler.syncNow(context)
+                    SyncScheduler.schedulePeriodic(context)
                 }
                 GoogleSignInResult.Cancelled -> Unit
                 is GoogleSignInResult.Failed -> {
