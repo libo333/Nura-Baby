@@ -235,6 +235,7 @@ fun NuraBabyApp(viewModel: MainViewModel) {
                     account = account,
                     syncStatus = syncStatus,
                     reminderEnabled = reminderEnabled,
+                    notificationsAllowed = canPostNotifications,
                     signInAvailable = viewModel.isSignInAvailable,
                     onSignIn = { viewModel.signIn(context) },
                     onSignOut = { viewModel.signOut() },
@@ -242,6 +243,9 @@ fun NuraBabyApp(viewModel: MainViewModel) {
                     onReminderChange = { enabled ->
                         reminderEnabled = enabled
                         reminderSettings.setEnabled(enabled)
+                        // Doc 17.5: ask for POST_NOTIFICATIONS when the user turns reminders on,
+                        // so the reminder is not silently dropped by the permission check.
+                        if (enabled) requestNotificationPermission()
                     },
                     onEdit = { showBabyEditor = true }
                 )
@@ -912,6 +916,7 @@ private fun ProfileScreen(
     account: AccountState,
     syncStatus: SyncStatus,
     reminderEnabled: Boolean,
+    notificationsAllowed: Boolean,
     signInAvailable: Boolean,
     onSignIn: () -> Unit,
     onSignOut: () -> Unit,
@@ -992,7 +997,11 @@ private fun ProfileScreen(
             status = syncStatus,
             onSyncNow = onSyncNow
         )
-        ReminderCard(enabled = reminderEnabled, onChange = onReminderChange)
+        ReminderCard(
+            enabled = reminderEnabled,
+            notificationsAllowed = notificationsAllowed,
+            onChange = onReminderChange
+        )
         Text(stringResource(R.string.local_storage_note), style = MaterialTheme.typography.bodySmall)
     }
 }
@@ -1060,25 +1069,38 @@ private fun SyncCard(
 
 /** "Nap reminders" switch (development doc 17.5). */
 @Composable
-private fun ReminderCard(enabled: Boolean, onChange: (Boolean) -> Unit) {
+private fun ReminderCard(
+    enabled: Boolean,
+    notificationsAllowed: Boolean,
+    onChange: (Boolean) -> Unit
+) {
     Card(modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(20.dp)) {
-        Row(
-            modifier = Modifier.padding(18.dp).fillMaxWidth(),
-            horizontalArrangement = Arrangement.SpaceBetween,
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+        Column(Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                    Text(
+                        text = stringResource(R.string.reminder_setting_title),
+                        style = MaterialTheme.typography.titleMedium
+                    )
+                    Text(
+                        text = stringResource(R.string.reminder_setting_note),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+                Switch(checked = enabled, onCheckedChange = onChange)
+            }
+            if (enabled && !notificationsAllowed) {
                 Text(
-                    text = stringResource(R.string.reminder_setting_title),
-                    style = MaterialTheme.typography.titleMedium
-                )
-                Text(
-                    text = stringResource(R.string.reminder_setting_note),
+                    text = stringResource(R.string.reminder_permission_needed),
                     style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                    color = MaterialTheme.colorScheme.error
                 )
             }
-            Switch(checked = enabled, onCheckedChange = onChange)
         }
     }
 }

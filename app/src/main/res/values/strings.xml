@@ -156,6 +156,7 @@
     <string name="reminder_text">%1$s may be ready to sleep in %2$d minutes.</string>
     <string name="reminder_setting_title">Nap reminders</string>
     <string name="reminder_setting_note">Remind me 30 minutes before the next sleep window.</string>
+    <string name="reminder_permission_needed">Notifications are off. Allow notifications to receive nap reminders.</string>
     <string name="empty_timeline_title">Nothing recorded yet</string>
     <string name="empty_timeline_note">Start a sleep timer or add a past session to see today\'s timeline.</string>
 </resources>
