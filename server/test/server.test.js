@@ -4,6 +4,7 @@ import { createAuthServer } from '../src/server.js';
 import { TokenVerificationError } from '../src/googleToken.js';
 import { SessionStore } from '../src/sessions.js';
 import { SyncStore } from '../src/syncStore.js';
+import { CreditStore } from '../src/creditStore.js';
 
 const baseConfig = {
   googleWebClientId: 'test-client-id.apps.googleusercontent.com',
@@ -26,15 +27,25 @@ async function withServer(run) {
   };
   const sessions = new SessionStore(baseConfig.sessionTtlMs, () => 1_000);
   const syncStore = new SyncStore(':memory:');
-  const { server } = createAuthServer({ config: baseConfig, verifier, sessions, syncStore });
+  const creditStore = new CreditStore(':memory:');
+  const aiResponder = async ({ question }) => `answer to: ${question}`;
+  const { server } = createAuthServer({
+    config: baseConfig,
+    verifier,
+    sessions,
+    syncStore,
+    creditStore,
+    aiResponder,
+  });
   await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
   const { port } = server.address();
   const base = `http://127.0.0.1:${port}`;
   try {
-    await run({ base, sessions, syncStore });
+    await run({ base, sessions, syncStore, creditStore });
   } finally {
     await new Promise((resolve) => server.close(resolve));
     syncStore.close();
+    creditStore.close();
   }
 }
 
@@ -186,3 +197,107 @@ test('sync pull rejects a negative cursor', async () => {
     assert.equal(pull.code, 400);
   });
 });
+
+test('credit balance requires a session and returns the ledger sum', async () => {
+  await withServer(async ({ base }) => {
+    const denied = await (await fetch(`${base}/api/credits/balance`)).json();
+    assert.equal(denied.code, 401);
+
+    const exchanged = await postJson(`${base}/api/auth/google`, { idToken: 'good-token' });
+    const token = exchanged.data.sessionToken;
+    const balance = await (
+      await fetch(`${base}/api/credits/balance`, { headers: { Authorization: `Bearer ${token}` } })
+    ).json();
+    assert.equal(balance.code, 0);
+    assert.equal(balance.data.credits, 0);
+  });
+});
+
+test('ai ask charges 2 credits and is idempotent per requestId', async () => {
+  await withServer(async ({ base, creditStore }) => {
+    const exchanged = await postJson(`${base}/api/auth/google`, { idToken: 'good-token' });
+    const token = exchanged.data.sessionToken;
+    creditStore.apply('uid-1', 6, 'manual', 'seed');
+
+    const first = await postJson(
+      `${base}/api/ai/ask`,
+      { requestId: 'req-1', question: 'Why does my baby wake at night?' },
+      { Authorization: `Bearer ${token}` }
+    );
+    assert.equal(first.code, 0);
+    assert.equal(first.data.answer, 'answer to: Why does my baby wake at night?');
+    assert.equal(first.data.credits, 4);
+
+    const again = await postJson(
+      `${base}/api/ai/ask`,
+      { requestId: 'req-1', question: 'Why does my baby wake at night?' },
+      { Authorization: `Bearer ${token}` }
+    );
+    assert.equal(again.code, 0);
+    assert.equal(again.data.credits, 4, 'same requestId must not charge twice');
+  });
+});
+
+test('ai ask returns 402 when credits are insufficient', async () => {
+  await withServer(async ({ base, creditStore }) => {
+    const exchanged = await postJson(`${base}/api/auth/google`, { idToken: 'good-token' });
+    const token = exchanged.data.sessionToken;
+    creditStore.apply('uid-1', 1, 'manual', 'seed');
+
+    const result = await postJson(
+      `${base}/api/ai/ask`,
+      { requestId: 'req-2', question: 'hello' },
+      { Authorization: `Bearer ${token}` }
+    );
+    assert.equal(result.code, 402);
+    assert.equal(result.data.credits, 1);
+  });
+});
+
+test('ai ask validates its body', async () => {
+  await withServer(async ({ base }) => {
+    const exchanged = await postJson(`${base}/api/auth/google`, { idToken: 'good-token' });
+    const token = exchanged.data.sessionToken;
+    const missingQuestion = await postJson(
+      `${base}/api/ai/ask`,
+      { requestId: 'req-3' },
+      { Authorization: `Bearer ${token}` }
+    );
+    assert.equal(missingQuestion.code, 400);
+
+    const missingRequestId = await postJson(
+      `${base}/api/ai/ask`,
+      { question: 'hi' },
+      { Authorization: `Bearer ${token}` }
+    );
+    assert.equal(missingRequestId.code, 400);
+  });
+});
+
+test('ai ask requires a session', async () => {
+  await withServer(async ({ base }) => {
+    const result = await postJson(`${base}/api/ai/ask`, { requestId: 'r', question: 'q' });
+    assert.equal(result.code, 401);
+  });
+});
+
+test('balance endpoint lazily grants daily credits', async () => {
+  await withServer(async ({ base, creditStore }) => {
+    const exchanged = await postJson(`${base}/api/auth/google`, { idToken: 'good-token' });
+    const token = exchanged.data.sessionToken;
+    const now = Date.now();
+    creditStore.setSubscription('uid-1', {
+      plan: 'week',
+      dailyCredits: 40,
+      startedAt: now - 24 * 60 * 60 * 1000,
+      expiresAt: now + 5 * 24 * 60 * 60 * 1000,
+    });
+
+    const balance = await (
+      await fetch(`${base}/api/credits/balance`, { headers: { Authorization: `Bearer ${token}` } })
+    ).json();
+    assert.equal(balance.code, 0);
+    assert.ok(balance.data.credits >= 80, 'two active days should be granted');
+  });
+});
+

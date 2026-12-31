@@ -80,6 +80,34 @@
 
 `cursor` 为服务端时间戳，客户端保存后作为下次的 `since`。
 
+### `GET /api/credits/balance`
+
+带 `Authorization: Bearer <sessionToken>`，返回当前积分余额（文档 10.6）。
+请求时会**懒发**当日积分（定时任务漏跑时的兜底）。
+
+```json
+{ "code": 0, "msg": "ok", "data": { "credits": 12 } }
+```
+
+### `POST /api/ai/ask`
+
+带 `Authorization: Bearer <sessionToken>`，向 AI 助手提问；每次回答消耗 **2 积分**（文档 10.6.4）。
+
+```json
+// 请求
+{ "requestId": "<UUID>", "question": "Why does my baby wake at night?" }
+
+// 成功
+{ "code": 0, "msg": "ok", "data": { "answer": "...", "credits": 4 } }
+
+// 积分不足
+{ "code": 402, "msg": "not enough credits", "data": { "credits": 1 } }
+```
+
+- `requestId` 作为幂等键（`ref_id = ai:<requestId>`），同一请求不会重复扣分。
+- AI 调用失败会**退还积分**（`reason = ai_refund`）。
+- 未配置 AI 提供方时 `answer` 为空串，接口仍然扣分（用于联调）。
+
 ### `GET /api/sessions`（可选）
 
 需要环境变量 `ADMIN_TOKEN`，且请求带 `Authorization: Bearer <ADMIN_TOKEN>`；返回当前会话数量。
@@ -91,6 +119,7 @@
 | `0` | 成功 |
 | `400` | 参数不合法（缺 `idToken`、JSON 不合法、未知路由） |
 | `401` | 令牌无效 / 过期 / `aud` 不匹配 / 会话无效 |
+| `402` | 积分不足 |
 | `500` | 服务端异常 |
 
 ## 配置
