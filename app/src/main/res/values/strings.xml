@@ -1,8 +1,8 @@
 <resources>
     <string name="app_name">Nura Baby</string>
-    <string name="tab_today">Today</string>
-    <string name="tab_records">Records</string>
-    <string name="tab_baby">Baby</string>
+    <string name="tab_today">Home</string>
+    <string name="tab_trends">Insights</string>
+    <string name="tab_baby">Profile</string>
     <string name="loading">Loading…</string>
     <string name="delete">Delete</string>
     <string name="delete_sleep_done">Sleep record deleted.</string>
@@ -80,8 +80,6 @@
     <string name="suggestion_basis_recent">Based on the last 7 days (%1$d days of data)</string>
     <string name="suggestion_basis_rules_only">Based on the age range only</string>
     <string name="suggestion_disclaimer">A general suggestion, not medical advice.</string>
-    <string name="tab_schedule">Schedule</string>
-    <string name="tab_trends">Trends</string>
     <string name="schedule_title">Today\'s plan</string>
     <string name="schedule_today_records">Today\'s records</string>
     <string name="schedule_no_records_today">No records today yet.</string>
@@ -129,4 +127,15 @@
     <string name="sync_failed">Sync failed: %1$s</string>
     <string name="sync_sign_in_required">Sign in to sync your records</string>
     <string name="sync_session_expired">Session expired. Please sign in again.</string>
+    <string name="today_timeline">Today\'s timeline</string>
+    <string name="awake_for">Awake for %1$s</string>
+    <string name="next_sleep_in">Next sleep in %1$s</string>
+    <string name="next_sleep_due">Time for the next sleep</string>
+    <string name="next_sleep_overdue">Past the suggested window</string>
+    <string name="next_sleep_reference">Age reference: %1$s – %2$s</string>
+    <string name="today_summary_sleep">Sleep today</string>
+    <string name="today_summary_naps">Naps: %1$d</string>
+    <string name="quick_more">More</string>
+    <string name="records_all">All records</string>
+    <string name="records_calendar">Calendar</string>
 </resources>

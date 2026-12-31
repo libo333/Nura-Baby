@@ -51,8 +51,9 @@ object SleepPredictor {
     }
 
     /**
-     * Returns the next sleep window, or null while a sleep session is running (there is nothing
-     * to suggest while the baby is asleep).
+     * Returns the next sleep window. The suggestion is always returned so the UI can show the
+     * age based reference window even when there is not enough data yet (development doc 7.3).
+     * While a sleep session is running there is nothing to suggest, so null is returned.
      */
     fun suggest(
         birthDate: LocalDate,

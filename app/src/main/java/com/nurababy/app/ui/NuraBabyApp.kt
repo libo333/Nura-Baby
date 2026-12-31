@@ -84,10 +84,8 @@ import java.time.YearMonth
 import kotlinx.coroutines.delay
 
 private enum class AppTab(val label: Int) {
-    TODAY(R.string.tab_today),
-    RECORDS(R.string.tab_records),
-    SCHEDULE(R.string.tab_schedule),
-    TRENDS(R.string.tab_trends),
+    HOME(R.string.tab_today),
+    INSIGHTS(R.string.tab_trends),
     PROFILE(R.string.tab_baby)
 }
 
@@ -98,7 +96,7 @@ fun NuraBabyApp(viewModel: MainViewModel) {
     val account by viewModel.account.collectAsStateWithLifecycle()
     val syncStatus by viewModel.syncStatus.collectAsStateWithLifecycle()
     val snackbarHostState = remember { SnackbarHostState() }
-    var selectedTab by remember { mutableStateOf(AppTab.TODAY) }
+    var selectedTab by remember { mutableStateOf(AppTab.HOME) }
     var showBabyEditor by remember { mutableStateOf(false) }
     var showSleepEditor by remember { mutableStateOf(false) }
     var editingRecord by remember { mutableStateOf<SleepRecordEntity?>(null) }
@@ -173,10 +171,8 @@ fun NuraBabyApp(viewModel: MainViewModel) {
                             },
                             icon = {
                                 val icon = when (tab) {
-                                    AppTab.TODAY -> Icons.Default.Home
-                                    AppTab.RECORDS -> Icons.AutoMirrored.Filled.List
-                                    AppTab.SCHEDULE -> Icons.Default.DateRange
-                                    AppTab.TRENDS -> Icons.Default.Star
+                                    AppTab.HOME -> Icons.Default.Home
+                                    AppTab.INSIGHTS -> Icons.Default.Star
                                     AppTab.PROFILE -> Icons.Default.Person
                                 }
                                 Icon(icon, contentDescription = stringResource(tab.label))
@@ -200,27 +196,15 @@ fun NuraBabyApp(viewModel: MainViewModel) {
                     onSave = { name, birthDate -> viewModel.saveBaby(name, birthDate) }
                 )
 
-                selectedTab == AppTab.RECORDS -> RecordsScreen(
+                selectedTab == AppTab.INSIGHTS -> InsightsScreen(
                     modifier = Modifier.padding(padding),
                     baby = checkNotNull(state.baby),
                     records = state.records,
+                    careRecords = state.careRecords,
                     now = now,
                     onAdd = { showSleepEditor = true },
                     onEdit = { editingRecord = it },
                     onDelete = { viewModel.deleteSleep(it.id) }
-                )
-
-                selectedTab == AppTab.SCHEDULE -> ScheduleScreen(
-                    modifier = Modifier.padding(padding),
-                    baby = checkNotNull(state.baby),
-                    records = state.records,
-                    now = now
-                )
-
-                selectedTab == AppTab.TRENDS -> TrendsScreen(
-                    modifier = Modifier.padding(padding),
-                    records = state.records,
-                    now = now
                 )
 
                 selectedTab == AppTab.PROFILE -> ProfileScreen(
@@ -235,7 +219,7 @@ fun NuraBabyApp(viewModel: MainViewModel) {
                     onEdit = { showBabyEditor = true }
                 )
 
-                else -> TodayScreen(
+                selectedTab == AppTab.HOME -> HomeScreen(
                     modifier = Modifier.padding(padding),
                     baby = checkNotNull(state.baby),
                     records = state.records,
@@ -266,7 +250,7 @@ fun NuraBabyApp(viewModel: MainViewModel) {
             onSave = { name, birthDate ->
                 viewModel.saveBaby(name, birthDate)
                 showBabyEditor = false
-                selectedTab = AppTab.TODAY
+                selectedTab = AppTab.HOME
             }
         )
     }
@@ -303,7 +287,7 @@ fun NuraBabyApp(viewModel: MainViewModel) {
 }
 
 @Composable
-private fun TodayScreen(
+private fun HomeScreen(
     modifier: Modifier,
     baby: BabyEntity,
     records: List<SleepRecordEntity>,
@@ -329,218 +313,319 @@ private fun TodayScreen(
     val todayCare = remember(careRecords, now / 60_000L) {
         careRecordsForDay(careRecords, now.toLocalDate()).sortedByDescending { it.startedAt }
     }
+    val todaySleep = remember(records, now / 60_000L) {
+        calculateTodaySleep(records, now)
+    }
+    val todayNapCount = remember(records, now / 60_000L) {
+        records.count {
+            it.type == SleepType.NAP && it.endedAt != null &&
+                it.startedAt.toLocalDate() == now.toLocalDate()
+        }
+    }
     LazyColumn(
         modifier = modifier.fillMaxSize(),
         verticalArrangement = Arrangement.spacedBy(14.dp),
         contentPadding = androidx.compose.foundation.layout.PaddingValues(20.dp)
     ) {
         item {
-            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                Text(stringResource(R.string.app_name), style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.primary)
-                Text(baby.name, style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.SemiBold)
-                Text(stringResource(R.string.baby_age, babyAgeLabel(baby.birthDate)), style = MaterialTheme.typography.bodyMedium)
+            Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                Text(baby.name, style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.SemiBold)
+                Text(
+                    stringResource(R.string.baby_age, babyAgeLabel(baby.birthDate)),
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
             }
         }
         item {
-            val nightAwake = activeRecord?.type == SleepType.NIGHT_WAKE
-            Card(
-                modifier = Modifier.fillMaxWidth(),
-                shape = RoundedCornerShape(24.dp),
-                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.primary)
-            ) {
-                Column(
-                    modifier = Modifier.padding(22.dp),
-                    verticalArrangement = Arrangement.spacedBy(12.dp)
-                ) {
-                    Text(
-                        text = stringResource(
-                            when {
-                                activeRecord == null -> R.string.what_now
-                                nightAwake -> R.string.awake_at_night
-                                else -> R.string.sleeping_now
-                            }
-                        ),
-                        color = MaterialTheme.colorScheme.onPrimary,
-                        style = MaterialTheme.typography.titleMedium
-                    )
-                    Text(
-                        text = if (activeRecord == null) {
-                            stringResource(R.string.start_sleep_hint)
-                        } else {
-                            formatDuration(now - activeRecord.startedAt)
-                        },
-                        color = MaterialTheme.colorScheme.onPrimary,
-                        style = MaterialTheme.typography.headlineLarge,
-                        fontWeight = FontWeight.Bold
-                    )
-                    Button(
-                        onClick = if (activeRecord == null || nightAwake) onStartSleep else onEndSleep,
-                        modifier = Modifier.fillMaxWidth().heightIn(min = 56.dp),
-                        colors = ButtonDefaults.buttonColors(
-                            containerColor = MaterialTheme.colorScheme.onPrimary,
-                            contentColor = MaterialTheme.colorScheme.primary
-                        )
-                    ) {
-                        Text(
-                            text = stringResource(
-                                when {
-                                    activeRecord == null -> R.string.start_sleep
-                                    nightAwake -> R.string.back_to_sleep
-                                    else -> R.string.end_sleep
-                                }
-                            ),
-                            style = MaterialTheme.typography.titleMedium,
-                            fontWeight = FontWeight.SemiBold
-                        )
-                    }
-                    if (activeRecord != null && !nightAwake) {
-                        OutlinedButton(
-                            onClick = onStartNightWake,
-                            modifier = Modifier.fillMaxWidth().heightIn(min = 56.dp),
-                            border = BorderStroke(1.dp, MaterialTheme.colorScheme.onPrimary),
-                            colors = ButtonDefaults.outlinedButtonColors(
-                                contentColor = MaterialTheme.colorScheme.onPrimary
-                            )
-                        ) {
-                            Text(stringResource(R.string.night_wake))
-                        }
-                    }
-                }
-            }
-        }
-        if (suggestion != null) {
-            item {
-                NextSleepCard(suggestion)
-            }
+            CoreStatusCard(
+                activeRecord = activeRecord,
+                suggestion = suggestion,
+                now = now,
+                onStartSleep = onStartSleep,
+                onEndSleep = onEndSleep,
+                onStartNightWake = onStartNightWake,
+                onAddManual = onAddManual
+            )
         }
         item {
-            Card(modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(20.dp)) {
-                Column(Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                    Text(stringResource(R.string.today_sleep), style = MaterialTheme.typography.titleMedium)
-                    Text(
-                        formatDuration(calculateTodaySleep(records, now)),
-                        style = MaterialTheme.typography.headlineMedium,
-                        color = MaterialTheme.colorScheme.primary,
-                        fontWeight = FontWeight.SemiBold
-                    )
-                    Text(stringResource(R.string.local_only_note), style = MaterialTheme.typography.bodySmall)
-                }
-            }
-        }
-        item {
-            OutlinedButton(
-                onClick = onAddManual,
-                modifier = Modifier.fillMaxWidth().heightIn(min = 56.dp)
-            ) {
-                Text(stringResource(R.string.add_sleep))
-            }
+            TodaySummaryCard(todaySleep = todaySleep, napCount = todayNapCount)
         }
         item {
             Row(
                 modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(12.dp)
+                horizontalArrangement = Arrangement.spacedBy(10.dp)
             ) {
-                OutlinedButton(
+                QuickActionButton(
+                    label = stringResource(R.string.quick_feeding),
                     onClick = { onAddCare(CareType.FEEDING) },
-                    modifier = Modifier.weight(1f).heightIn(min = 56.dp)
-                ) {
-                    Text(stringResource(R.string.quick_feeding))
-                }
-                OutlinedButton(
+                    modifier = Modifier.weight(1f)
+                )
+                QuickActionButton(
+                    label = stringResource(R.string.quick_care),
                     onClick = { onAddCare(CareType.DIAPER) },
-                    modifier = Modifier.weight(1f).heightIn(min = 56.dp)
-                ) {
-                    Text(stringResource(R.string.quick_care))
-                }
-            }
-        }
-        item {
-            Text(stringResource(R.string.recent_records), style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.SemiBold)
-        }
-        if (records.isEmpty()) {
-            item { Text(stringResource(R.string.empty_sleep_records)) }
-        } else {
-            items(records.take(3), key = { it.id }) { record ->
-                SleepRecordCard(record = record, now = now)
+                    modifier = Modifier.weight(1f)
+                )
+                QuickActionButton(
+                    label = stringResource(R.string.add_sleep),
+                    onClick = onAddManual,
+                    modifier = Modifier.weight(1f)
+                )
             }
         }
         item {
             Text(
-                stringResource(R.string.care_today_title),
-                style = MaterialTheme.typography.titleLarge,
+                stringResource(R.string.today_timeline),
+                style = MaterialTheme.typography.titleMedium,
                 fontWeight = FontWeight.SemiBold
             )
         }
-        if (todayCare.isEmpty()) {
-            item { Text(stringResource(R.string.care_empty_today)) }
+        if (records.isEmpty() && todayCare.isEmpty()) {
+            item { Text(stringResource(R.string.empty_sleep_records)) }
         } else {
-            items(todayCare, key = { it.id }) { record ->
+            items(records.take(6), key = { "s-${it.id}" }) { record ->
+                TimelineRow(record = record, now = now)
+            }
+            items(todayCare, key = { "c-${it.id}" }) { record ->
                 CareRecordRow(record = record, onDelete = { onDeleteCare(record.id) })
             }
         }
     }
 }
 
+/**
+ * The hero card of Home (doc 4.2): how long the baby has been awake, the next sleep window and
+ * the single primary action. Everything else on the screen is secondary.
+ */
 @Composable
-private fun RecordsScreen(
-    modifier: Modifier,
-    baby: BabyEntity,
-    records: List<SleepRecordEntity>,
+private fun CoreStatusCard(
+    activeRecord: SleepRecordEntity?,
+    suggestion: SleepSuggestion?,
     now: Long,
-    onAdd: () -> Unit,
-    onEdit: (SleepRecordEntity) -> Unit,
-    onDelete: (SleepRecordEntity) -> Unit
+    onStartSleep: () -> Unit,
+    onEndSleep: () -> Unit,
+    onStartNightWake: () -> Unit,
+    onAddManual: () -> Unit
 ) {
-    var selectedDay by remember { mutableStateOf<LocalDate?>(null) }
-    var visibleMonth by remember { mutableStateOf(YearMonth.now()) }
-    val markedDays = remember(records) { daysWithRecords(records) }
-    val visibleRecords = remember(records, selectedDay) {
-        val day = selectedDay
-        if (day == null) records else recordsForDay(records, day)
-    }
-
-    LazyColumn(
-        modifier = modifier.fillMaxSize(),
-        verticalArrangement = Arrangement.spacedBy(12.dp),
-        contentPadding = androidx.compose.foundation.layout.PaddingValues(20.dp)
+    val nightAwake = activeRecord?.type == SleepType.NIGHT_WAKE
+    val sleeping = activeRecord != null && !nightAwake
+    Card(
+        modifier = Modifier.fillMaxWidth(),
+        shape = RoundedCornerShape(24.dp),
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.primary)
     ) {
-        item {
-            Text(stringResource(R.string.baby_sleep_records, baby.name), style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.SemiBold)
-        }
-        item {
-            SleepCalendarCard(
-                month = visibleMonth,
-                markedDays = markedDays,
-                selectedDay = selectedDay,
-                onMonthChange = { visibleMonth = it },
-                onDaySelected = { selectedDay = it }
+        Column(
+            modifier = Modifier.padding(22.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp)
+        ) {
+            if (sleeping || nightAwake) {
+                Text(
+                    text = stringResource(if (sleeping) R.string.sleeping_now else R.string.awake_at_night),
+                    color = MaterialTheme.colorScheme.onPrimary,
+                    style = MaterialTheme.typography.titleMedium
+                )
+                Text(
+                    text = formatDuration(now - activeRecord!!.startedAt),
+                    color = MaterialTheme.colorScheme.onPrimary,
+                    style = MaterialTheme.typography.displaySmall,
+                    fontWeight = FontWeight.Bold
+                )
+            } else {
+                val awakeMinutes = suggestion?.awakeMinutes
+                if (awakeMinutes != null) {
+                    Text(
+                        text = stringResource(R.string.awake_for, formatDuration(awakeMinutes * 60_000L)),
+                        color = MaterialTheme.colorScheme.onPrimary,
+                        style = MaterialTheme.typography.displaySmall,
+                        fontWeight = FontWeight.Bold
+                    )
+                } else {
+                    Text(
+                        text = stringResource(R.string.what_now),
+                        color = MaterialTheme.colorScheme.onPrimary,
+                        style = MaterialTheme.typography.titleMedium
+                    )
+                }
+                NextSleepLine(suggestion = suggestion, now = now)
+            }
+            PrimarySleepButton(
+                sleeping = sleeping,
+                nightAwake = nightAwake,
+                onClick = if (sleeping) onEndSleep else onStartSleep
+            )
+            CoreSecondaryActions(
+                sleeping = sleeping,
+                onStartNightWake = onStartNightWake,
+                onAddManual = onAddManual
             )
         }
-        item {
-            Button(
-                onClick = onAdd,
-                modifier = Modifier.fillMaxWidth().heightIn(min = 56.dp)
-            ) {
-                Text(stringResource(R.string.add_past_sleep))
+    }
+}
+
+@Composable
+private fun PrimarySleepButton(sleeping: Boolean, nightAwake: Boolean, onClick: () -> Unit) {
+    Button(
+        onClick = onClick,
+        modifier = Modifier.fillMaxWidth().heightIn(min = 56.dp),
+        colors = ButtonDefaults.buttonColors(
+            containerColor = MaterialTheme.colorScheme.onPrimary,
+            contentColor = MaterialTheme.colorScheme.primary
+        )
+    ) {
+        Text(
+            text = stringResource(
+                when {
+                    sleeping -> R.string.end_sleep
+                    nightAwake -> R.string.back_to_sleep
+                    else -> R.string.start_sleep
+                }
+            ),
+            style = MaterialTheme.typography.titleMedium,
+            fontWeight = FontWeight.SemiBold
+        )
+    }
+}
+
+@Composable
+private fun CoreSecondaryActions(
+    sleeping: Boolean,
+    onStartNightWake: () -> Unit,
+    onAddManual: () -> Unit
+) {
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.spacedBy(10.dp)
+    ) {
+        if (sleeping) {
+            CoreSecondaryButton(R.string.night_wake, onStartNightWake, Modifier.weight(1f))
+        }
+        CoreSecondaryButton(R.string.add_sleep, onAddManual, Modifier.weight(1f))
+    }
+}
+
+@Composable
+private fun CoreSecondaryButton(label: Int, onClick: () -> Unit, modifier: Modifier) {
+    OutlinedButton(
+        onClick = onClick,
+        modifier = modifier.heightIn(min = 56.dp),
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.onPrimary),
+        colors = ButtonDefaults.outlinedButtonColors(
+            contentColor = MaterialTheme.colorScheme.onPrimary
+        )
+    ) {
+        Text(stringResource(label))
+    }
+}
+
+
+/** Next sleep window plus the countdown that Napper users keep quoting as the core value. */
+@Composable
+private fun NextSleepLine(suggestion: SleepSuggestion?, now: Long) {
+    if (suggestion == null) return
+    val earliest = suggestion.earliestStart
+    val latest = suggestion.latestStart
+    if (earliest == null || latest == null) {
+        Text(
+            text = stringResource(
+                R.string.next_sleep_reference,
+                formatDuration(suggestion.wakeWindow.minMinutes * 60_000L),
+                formatDuration(suggestion.wakeWindow.maxMinutes * 60_000L)
+            ),
+            color = MaterialTheme.colorScheme.onPrimary,
+            style = MaterialTheme.typography.titleMedium
+        )
+        return
+    }
+    Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+        Text(
+            text = stringResource(R.string.suggestion_window, earliest.toClockTime(), latest.toClockTime()),
+            color = MaterialTheme.colorScheme.onPrimary,
+            style = MaterialTheme.typography.headlineSmall,
+            fontWeight = FontWeight.SemiBold
+        )
+        val remaining = earliest - now
+        Text(
+            text = when {
+                remaining > 0 -> stringResource(R.string.next_sleep_in, formatDuration(remaining))
+                now <= latest -> stringResource(R.string.next_sleep_due)
+                else -> stringResource(R.string.next_sleep_overdue)
+            },
+            color = MaterialTheme.colorScheme.onPrimary,
+            style = MaterialTheme.typography.titleMedium
+        )
+    }
+}
+
+@Composable
+private fun TodaySummaryCard(todaySleep: Long, napCount: Int) {
+    Card(modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(20.dp)) {
+        Row(
+            modifier = Modifier.padding(18.dp).fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Text(stringResource(R.string.today_summary_sleep), style = MaterialTheme.typography.titleMedium)
+            Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                Text(
+                    formatDuration(todaySleep),
+                    style = MaterialTheme.typography.titleLarge,
+                    color = MaterialTheme.colorScheme.primary,
+                    fontWeight = FontWeight.SemiBold
+                )
+                Text(
+                    stringResource(R.string.today_summary_naps, napCount),
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
             }
         }
-        if (visibleRecords.isEmpty()) {
-            item {
-                Text(
-                    stringResource(
-                        if (selectedDay == null) R.string.records_empty else R.string.records_empty_for_day
-                    )
-                )
-            }
-        } else {
-            items(visibleRecords, key = { it.id }) { record ->
-                SleepRecordCard(
-                    record = record,
-                    now = now,
-                    onEdit = if (record.endedAt == null) null else ({ onEdit(record) }),
-                    onDelete = if (record.endedAt == null) null else ({ onDelete(record) })
-                )
-            }
+    }
+}
+
+@Composable
+private fun QuickActionButton(
+    label: String,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    OutlinedButton(
+        onClick = onClick,
+        modifier = modifier.heightIn(min = 56.dp)
+    ) {
+        Text(label, style = MaterialTheme.typography.bodyMedium)
+    }
+}
+
+/** One compact line in today's timeline: time range, type and duration. */
+@Composable
+private fun TimelineRow(record: SleepRecordEntity, now: Long) {
+    val end = record.endedAt ?: now
+    Row(
+        modifier = Modifier.fillMaxWidth().padding(vertical = 2.dp),
+        horizontalArrangement = Arrangement.SpaceBetween,
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Text(
+            text = "${record.startedAt.toClockTime()} – ${end.toClockTime()}",
+            style = MaterialTheme.typography.bodyMedium
+        )
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Text(
+                text = stringResource(
+                    when (record.type) {
+                        SleepType.NAP -> R.string.sleep_type_nap
+                        SleepType.NIGHT_SLEEP -> R.string.sleep_type_night_sleep
+                        SleepType.NIGHT_WAKE -> R.string.sleep_type_night_wake
+                    }
+                ),
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+            Text(
+                text = formatDuration(end - record.startedAt),
+                style = MaterialTheme.typography.bodySmall,
+                fontWeight = FontWeight.Medium
+            )
         }
     }
 }
@@ -567,9 +652,9 @@ private fun SleepRecordCard(
             }
             Text(
                 text = if (record.endedAt == null) {
-                    "${record.startedAt.toClockTime()} · ${stringResource(R.string.in_progress, formatDuration(now - record.startedAt))}"
+                    "${record.startedAt.toClockTime()} 路 ${stringResource(R.string.in_progress, formatDuration(now - record.startedAt))}"
                 } else {
-                    "${record.startedAt.toClockTime()} – ${record.endedAt.toClockTime()} · " +
+                    "${record.startedAt.toClockTime()} 鈥?${record.endedAt.toClockTime()} 路 " +
                         formatDuration(record.endedAt - record.startedAt)
                 },
                 style = MaterialTheme.typography.titleMedium
@@ -922,111 +1007,24 @@ private fun NextSleepCard(suggestion: SleepSuggestion) {
         }
     }
 }
-
+/**
+ * Insights tab (doc 4.2): trends with a 7/30 day toggle, a calendar filter entry and the full
+ * record list entry. Records + Schedule from the old 5 tab layout are merged here.
+ */
 @Composable
-private fun ScheduleScreen(
+private fun InsightsScreen(
     modifier: Modifier,
     baby: BabyEntity,
     records: List<SleepRecordEntity>,
-    now: Long
-) {
-    val minuteBucket = now / 60_000L
-    val suggestion = remember(baby.birthDate, records, minuteBucket) {
-        runCatching {
-            SleepPredictor.suggest(
-                birthDate = LocalDate.parse(baby.birthDate),
-                records = records,
-                now = now
-            )
-        }.getOrNull()
-    }
-    val today = remember(minuteBucket) { now.toLocalDate() }
-    val todayRecords = remember(records, today) {
-        recordsForDay(records, today).sortedBy { it.startedAt }
-    }
-
-    LazyColumn(
-        modifier = modifier.fillMaxSize(),
-        verticalArrangement = Arrangement.spacedBy(12.dp),
-        contentPadding = androidx.compose.foundation.layout.PaddingValues(20.dp)
-    ) {
-        item {
-            Text(
-                stringResource(R.string.schedule_title),
-                style = MaterialTheme.typography.headlineSmall,
-                fontWeight = FontWeight.SemiBold
-            )
-        }
-        if (suggestion != null) {
-            if (suggestion.latestStart == null) {
-                item {
-                    Text(
-                        stringResource(R.string.schedule_need_more_data),
-                        style = MaterialTheme.typography.bodyMedium
-                    )
-                }
-            }
-            item { NextSleepCard(suggestion) }
-        } else {
-            item {
-                Text(
-                    stringResource(R.string.schedule_sleeping),
-                    style = MaterialTheme.typography.bodyMedium
-                )
-            }
-        }
-        item {
-            Text(
-                stringResource(R.string.schedule_today_records),
-                style = MaterialTheme.typography.titleLarge,
-                fontWeight = FontWeight.SemiBold
-            )
-        }
-        if (todayRecords.isEmpty()) {
-            item {
-                Text(
-                    stringResource(R.string.schedule_no_records_today),
-                    style = MaterialTheme.typography.bodyMedium
-                )
-            }
-        } else {
-            items(todayRecords, key = { it.id }) { record ->
-                ScheduleRow(record = record, now = now)
-            }
-        }
-    }
-}
-
-@Composable
-private fun ScheduleRow(record: SleepRecordEntity, now: Long) {
-    Card(modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(16.dp)) {
-        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-            Text(
-                text = stringResource(record.type.labelRes()),
-                style = MaterialTheme.typography.labelLarge,
-                color = MaterialTheme.colorScheme.primary
-            )
-            Text(
-                text = if (record.endedAt == null) {
-                    "${record.startedAt.toClockTime()} · " +
-                        stringResource(R.string.in_progress, formatDuration(now - record.startedAt))
-                } else {
-                    "${record.startedAt.toClockTime()} – ${record.endedAt.toClockTime()} · " +
-                        formatDuration(record.endedAt - record.startedAt)
-                },
-                style = MaterialTheme.typography.titleMedium
-            )
-        }
-    }
-}
-
-@Composable
-private fun TrendsScreen(
-    modifier: Modifier,
-    records: List<SleepRecordEntity>,
-    now: Long
+    careRecords: List<CareRecordEntity>,
+    now: Long,
+    onAdd: () -> Unit,
+    onEdit: (SleepRecordEntity) -> Unit,
+    onDelete: (SleepRecordEntity) -> Unit
 ) {
     var range by remember { mutableStateOf(TrendRange.WEEK) }
+    var showCalendar by remember { mutableStateOf(false) }
+    var showAllRecords by remember { mutableStateOf(false) }
     val minuteBucket = now / 60_000L
     val today = remember(minuteBucket) { now.toLocalDate() }
     val summaries = remember(records, range, today, minuteBucket) {
@@ -1063,69 +1061,115 @@ private fun TrendsScreen(
                 )
             }
         }
+        item { TrendSummaryCard(totalSleepMinutes, totalNaps, totalNightWakes) }
+        item { TrendChartCard(summaries, maxSleep, range) }
         item {
-            Card(modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(20.dp)) {
-                Column(Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                    Text(
-                        stringResource(
-                            R.string.trends_total_sleep,
-                            formatDuration(totalSleepMinutes * 60_000L)
-                        ),
-                        style = MaterialTheme.typography.titleMedium
-                    )
-                    Text(
-                        stringResource(R.string.trends_nap_count, totalNaps),
-                        style = MaterialTheme.typography.bodyMedium
-                    )
-                    Text(
-                        stringResource(R.string.trends_night_wake_count, totalNightWakes),
-                        style = MaterialTheme.typography.bodyMedium
-                    )
-                }
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                OutlinedButton(
+                    onClick = { showCalendar = !showCalendar },
+                    modifier = Modifier.weight(1f).heightIn(min = 56.dp)
+                ) { Text(stringResource(R.string.records_calendar)) }
+                OutlinedButton(
+                    onClick = { showAllRecords = !showAllRecords },
+                    modifier = Modifier.weight(1f).heightIn(min = 56.dp)
+                ) { Text(stringResource(R.string.records_all)) }
             }
         }
-        item {
-            Card(modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(20.dp)) {
-                Column(Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Text(
-                        stringResource(R.string.trends_sleep_per_day),
-                        style = MaterialTheme.typography.titleMedium
-                    )
-                    if (totalSleepMinutes == 0) {
-                        Text(
-                            stringResource(R.string.trends_empty),
-                            style = MaterialTheme.typography.bodyMedium
-                        )
-                    } else {
-                        Row(
-                            modifier = Modifier.fillMaxWidth().height(120.dp),
-                            horizontalArrangement = Arrangement.spacedBy(
-                                if (range == TrendRange.WEEK) 6.dp else 2.dp
-                            )
+        if (showCalendar) {
+            item {
+                val calendarMonth = remember(today) { YearMonth.from(today) }
+                val markedDays = remember(records) { daysWithRecords(records) }
+                var month by remember(today) { mutableStateOf(calendarMonth) }
+                SleepCalendarCard(
+                    month = month,
+                    markedDays = markedDays,
+                    selectedDay = null,
+                    onMonthChange = { month = it },
+                    onDaySelected = {}
+                )
+            }
+        }
+        if (showAllRecords) {
+            item {
+                OutlinedButton(
+                    onClick = onAdd,
+                    modifier = Modifier.fillMaxWidth().heightIn(min = 56.dp)
+                ) { Text(stringResource(R.string.add_sleep)) }
+            }
+            items(records, key = { "rec-${it.id}" }) { record ->
+                SleepRecordCard(
+                    record = record,
+                    now = now,
+                    onEdit = { onEdit(record) },
+                    onDelete = { onDelete(record) }
+                )
+            }
+        }
+    }
+}
+
+
+
+@Composable
+private fun TrendSummaryCard(totalSleepMinutes: Int, totalNaps: Int, totalNightWakes: Int) {
+    Card(modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(20.dp)) {
+        Column(Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            Text(
+                stringResource(
+                    R.string.trends_total_sleep,
+                    formatDuration(totalSleepMinutes * 60_000L)
+                ),
+                style = MaterialTheme.typography.titleMedium
+            )
+            Text(stringResource(R.string.trends_nap_count, totalNaps), style = MaterialTheme.typography.bodyMedium)
+            Text(
+                stringResource(R.string.trends_night_wake_count, totalNightWakes),
+                style = MaterialTheme.typography.bodyMedium
+            )
+        }
+    }
+}
+
+@Composable
+private fun TrendChartCard(
+    summaries: List<DaySummary>,
+    maxSleep: Int,
+    range: TrendRange
+) {
+    Card(modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(20.dp)) {
+        Column(Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Text(
+                stringResource(R.string.trends_sleep_per_day),
+                style = MaterialTheme.typography.titleMedium
+            )
+            if (summaries.sumOf { it.sleepMinutes } == 0) {
+                Text(stringResource(R.string.trends_empty), style = MaterialTheme.typography.bodyMedium)
+            } else {
+                Row(
+                    modifier = Modifier.fillMaxWidth().height(120.dp),
+                    horizontalArrangement = Arrangement.spacedBy(if (range == TrendRange.WEEK) 6.dp else 2.dp)
+                ) {
+                    summaries.forEach { summary ->
+                        Column(
+                            modifier = Modifier.weight(1f).fillMaxHeight(),
+                            verticalArrangement = Arrangement.Bottom,
+                            horizontalAlignment = Alignment.CenterHorizontally
                         ) {
-                            summaries.forEach { summary ->
-                                Column(
-                                    modifier = Modifier.weight(1f).fillMaxHeight(),
-                                    verticalArrangement = Arrangement.Bottom,
-                                    horizontalAlignment = Alignment.CenterHorizontally
-                                ) {
-                                    Box(
-                                        modifier = Modifier
-                                            .fillMaxWidth()
-                                            .height(
-                                                (96f * summary.sleepMinutes / maxSleep)
-                                                    .dp.coerceAtLeast(2.dp)
-                                            )
-                                            .clip(RoundedCornerShape(3.dp))
-                                            .background(MaterialTheme.colorScheme.primary)
-                                    )
-                                    if (range == TrendRange.WEEK) {
-                                        Text(
-                                            text = summary.day.dayOfMonth.toString(),
-                                            style = MaterialTheme.typography.labelSmall
-                                        )
-                                    }
-                                }
+                            Box(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .height((96f * summary.sleepMinutes / maxSleep).dp.coerceAtLeast(2.dp))
+                                    .clip(RoundedCornerShape(3.dp))
+                                    .background(MaterialTheme.colorScheme.primary)
+                            )
+                            if (range == TrendRange.WEEK) {
+                                Text(
+                                    text = summary.day.dayOfMonth.toString(),
+                                    style = MaterialTheme.typography.labelSmall
+                                )
                             }
                         }
                     }
@@ -1134,6 +1178,7 @@ private fun TrendsScreen(
         }
     }
 }
+
 
 @Composable
 private fun RangeButton(label: String, selected: Boolean, onClick: () -> Unit) {
@@ -1166,7 +1211,7 @@ private fun CareRecordRow(record: CareRecordEntity, onDelete: () -> Unit) {
                         append(record.startedAt.toClockTime())
                         val value = record.value
                         if (value != null) {
-                            append(" · ")
+                            append(" 路 ")
                             append(formatCareValue(value))
                             val unit = record.unit
                             if (!unit.isNullOrBlank()) {
@@ -1176,7 +1221,7 @@ private fun CareRecordRow(record: CareRecordEntity, onDelete: () -> Unit) {
                         }
                         val note = record.note
                         if (!note.isNullOrBlank()) {
-                            append(" · ")
+                            append(" 路 ")
                             append(note)
                         }
                     },
