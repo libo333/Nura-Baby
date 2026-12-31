@@ -138,4 +138,16 @@
     <string name="quick_more">More</string>
     <string name="records_all">All records</string>
     <string name="records_calendar">Calendar</string>
+    <string name="ai_title">AI assistant</string>
+    <string name="ai_entry">Ask AI</string>
+    <string name="ai_credits">%1$d credits</string>
+    <string name="ai_credits_none">No credits</string>
+    <string name="ai_ask_hint">Ask about your baby\'s sleep…</string>
+    <string name="ai_send">Send</string>
+    <string name="ai_asking">Thinking…</string>
+    <string name="ai_cost_note">Each answer costs %1$d credits.</string>
+    <string name="ai_insufficient">Not enough credits. Subscribe to keep asking.</string>
+    <string name="ai_sign_in_required">Sign in to use the AI assistant.</string>
+    <string name="ai_error">Could not reach the assistant. Please try again.</string>
+    <string name="ai_disclaimer">A general suggestion, not medical advice.</string>
 </resources>

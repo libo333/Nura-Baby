@@ -14,6 +14,7 @@ import com.nurababy.app.auth.UnconfiguredGoogleAuthApi
 import com.nurababy.app.data.AppDatabase
 import com.nurababy.app.data.CareRepository
 import com.nurababy.app.data.SleepRepository
+import com.nurababy.app.data.credit.CreditApi
 import com.nurababy.app.data.sync.SyncApi
 import com.nurababy.app.data.sync.SyncCursorStore
 import com.nurababy.app.data.sync.SyncEngine
@@ -34,7 +35,8 @@ class MainActivity : ComponentActivity() {
                 database = database,
                 api = SyncApi(BuildConfig.AUTH_BASE_URL),
                 cursorStore = SyncCursorStore(applicationContext)
-            )
+            ),
+            creditApi = CreditApi(BuildConfig.AUTH_BASE_URL)
         )
     }
 

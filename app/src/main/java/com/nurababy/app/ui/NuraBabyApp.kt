@@ -74,6 +74,7 @@ import com.nurababy.app.data.CareRecordEntity
 import com.nurababy.app.data.CareType
 import com.nurababy.app.data.SleepRecordEntity
 import com.nurababy.app.data.SleepType
+import com.nurababy.app.data.credit.CreditApi
 import com.nurababy.app.notification.SleepTimerNotifier
 import com.nurababy.app.prediction.SleepPredictor
 import com.nurababy.app.prediction.SleepSuggestion
@@ -95,10 +96,12 @@ fun NuraBabyApp(viewModel: MainViewModel) {
     val message by viewModel.message.collectAsStateWithLifecycle()
     val account by viewModel.account.collectAsStateWithLifecycle()
     val syncStatus by viewModel.syncStatus.collectAsStateWithLifecycle()
+    val creditState by viewModel.creditState.collectAsStateWithLifecycle()
     val snackbarHostState = remember { SnackbarHostState() }
     var selectedTab by remember { mutableStateOf(AppTab.HOME) }
     var showBabyEditor by remember { mutableStateOf(false) }
     var showSleepEditor by remember { mutableStateOf(false) }
+    var showAiDialog by remember { mutableStateOf(false) }
     var editingRecord by remember { mutableStateOf<SleepRecordEntity?>(null) }
     var careEditorType by remember { mutableStateOf<CareType?>(null) }
     var now by remember { mutableLongStateOf(System.currentTimeMillis()) }
@@ -237,7 +240,12 @@ fun NuraBabyApp(viewModel: MainViewModel) {
                     },
                     onAddManual = { showSleepEditor = true },
                     onAddCare = { careEditorType = it },
-                    onDeleteCare = { viewModel.deleteCare(it) }
+                    onDeleteCare = { viewModel.deleteCare(it) },
+                    credits = creditState.credits,
+                    onOpenAi = {
+                        viewModel.refreshCredits()
+                        showAiDialog = true
+                    }
                 )
             }
         }
@@ -284,6 +292,16 @@ fun NuraBabyApp(viewModel: MainViewModel) {
             }
         )
     }
+    if (showAiDialog) {
+        AiAssistantDialog(
+            state = creditState,
+            onDismiss = {
+                showAiDialog = false
+                viewModel.clearAiAnswer()
+            },
+            onAsk = { question -> viewModel.askAi(question) }
+        )
+    }
 }
 
 @Composable
@@ -299,7 +317,9 @@ private fun HomeScreen(
     onStartNightWake: () -> Unit,
     onAddManual: () -> Unit,
     onAddCare: (CareType) -> Unit,
-    onDeleteCare: (String) -> Unit
+    onDeleteCare: (String) -> Unit,
+    credits: Int?,
+    onOpenAi: () -> Unit
 ) {
     val suggestion = remember(baby.birthDate, records, now / 60_000L) {
         runCatching {
@@ -373,6 +393,10 @@ private fun HomeScreen(
                 )
             }
         }
+        item {
+            AiAssistantEntryCard(credits = credits, onOpen = onOpenAi)
+        }
+
         item {
             Text(
                 stringResource(R.string.today_timeline),
@@ -597,6 +621,117 @@ private fun QuickActionButton(
 }
 
 /** One compact line in today's timeline: time range, type and duration. */
+/** Entry point to the AI assistant on Home, showing the remaining credit balance. */
+@Composable
+private fun AiAssistantEntryCard(credits: Int?, onOpen: () -> Unit) {
+    Card(
+        modifier = Modifier.fillMaxWidth(),
+        shape = RoundedCornerShape(20.dp)
+    ) {
+        Column(Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text(stringResource(R.string.ai_title), style = MaterialTheme.typography.titleMedium)
+                Text(
+                    text = if (credits == null) "" else {
+                        if (credits > 0) stringResource(R.string.ai_credits, credits)
+                        else stringResource(R.string.ai_credits_none)
+                    },
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.primary
+                )
+            }
+            Button(
+                onClick = onOpen,
+                modifier = Modifier.fillMaxWidth().heightIn(min = 56.dp)
+            ) {
+                Text(stringResource(R.string.ai_entry), fontWeight = FontWeight.SemiBold)
+            }
+        }
+    }
+}
+
+/** The AI assistant dialog: one question, one answer, credits shown and charged per answer. */
+@Composable
+private fun AiAssistantDialog(
+    state: CreditState,
+    onDismiss: () -> Unit,
+    onAsk: (String) -> Unit
+) {
+    var question by remember { mutableStateOf("") }
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text(stringResource(R.string.ai_title)) },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Text(
+                    text = state.credits?.let { stringResource(R.string.ai_credits, it) }
+                        ?: stringResource(R.string.ai_credits_none),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+                Text(
+                    text = stringResource(R.string.ai_cost_note, CreditApi.AI_ANSWER_COST),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+                OutlinedTextField(
+                    value = question,
+                    onValueChange = { question = it },
+                    label = { Text(stringResource(R.string.ai_ask_hint)) },
+                    modifier = Modifier.fillMaxWidth(),
+                    enabled = !state.asking
+                )
+                if (state.asking) {
+                    Text(stringResource(R.string.ai_asking), style = MaterialTheme.typography.bodyMedium)
+                }
+                state.answer?.let { answer ->
+                    Text(answer, style = MaterialTheme.typography.bodyMedium)
+                }
+                if (state.insufficient) {
+                    Text(
+                        text = stringResource(R.string.ai_insufficient),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.error
+                    )
+                }
+                state.error?.let { error ->
+                    Text(
+                        text = if (error == "session_expired") {
+                            stringResource(R.string.sync_session_expired)
+                        } else {
+                            stringResource(R.string.ai_error)
+                        },
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.error
+                    )
+                }
+                Text(
+                    text = stringResource(R.string.ai_disclaimer),
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
+        },
+        confirmButton = {
+            Button(
+                onClick = {
+                    onAsk(question)
+                    question = ""
+                },
+                enabled = !state.asking && question.isNotBlank()
+            ) { Text(stringResource(R.string.ai_send)) }
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss) { Text(stringResource(R.string.cancel)) }
+        }
+    )
+}
+
+
 @Composable
 private fun TimelineRow(record: SleepRecordEntity, now: Long) {
     val end = record.endedAt ?: now

@@ -24,10 +24,13 @@ import com.nurababy.app.data.CareRepository
 import com.nurababy.app.data.CareType
 import com.nurababy.app.data.SleepRecordEntity
 import com.nurababy.app.data.SleepRepository
+import com.nurababy.app.data.credit.CreditApi
+import com.nurababy.app.data.credit.CreditResult
 import com.nurababy.app.data.sync.SyncEngine
 import com.nurababy.app.data.sync.SyncOutcome
 import com.nurababy.app.data.sync.SyncScheduler
 import java.time.LocalDate
+import java.util.UUID
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
@@ -71,13 +74,24 @@ data class SyncStatus(
     val hasFailed: Boolean get() = failedReason != null
 }
 
+/** Credit balance plus the AI assistant state (development doc 10.6). */
+data class CreditState(
+    val credits: Int? = null,
+    val asking: Boolean = false,
+    val question: String? = null,
+    val answer: String? = null,
+    val error: String? = null,
+    val insufficient: Boolean = false
+)
+
 class MainViewModel(
     private val repository: SleepRepository,
     private val careRepository: CareRepository,
     private val sessionStore: SessionStore,
     private val authClient: GoogleAuthClient,
     private val authApi: GoogleAuthApi,
-    private val syncEngine: SyncEngine? = null
+    private val syncEngine: SyncEngine? = null,
+    private val creditApi: CreditApi? = null
 ) : ViewModel() {
     /** Sign-in is only offered when a server client id was configured for this build. */
     val isSignInAvailable: Boolean get() = authClient.isConfigured
@@ -89,6 +103,9 @@ class MainViewModel(
 
     private val _syncStatus = MutableStateFlow(SyncStatus())
     val syncStatus: StateFlow<SyncStatus> = _syncStatus
+
+    private val _creditState = MutableStateFlow(CreditState())
+    val creditState: StateFlow<CreditState> = _creditState
 
     val uiState: StateFlow<HomeUiState> =
         combine(
@@ -188,6 +205,8 @@ class MainViewModel(
                     // Doc 5.4: sync right after sign-in, and register the periodic background sync.
                     SyncScheduler.syncNow(context)
                     SyncScheduler.schedulePeriodic(context)
+                    // Doc 10.6: load the credit balance right after sign-in.
+                    refreshCredits()
                 }
                 GoogleSignInResult.Cancelled -> Unit
                 is GoogleSignInResult.Failed -> {
@@ -257,6 +276,69 @@ class MainViewModel(
         }
     }
 
+    /** Fetches the current credit balance (doc 10.6). No-op while signed out. */
+    fun refreshCredits() {
+        val token = sessionStore.currentSessionToken() ?: return
+        val api = creditApi ?: return
+        viewModelScope.launch {
+            when (val result = api.balance(token)) {
+                is CreditResult.Success -> _creditState.value =
+                    _creditState.value.copy(credits = result.value, error = null)
+                CreditResult.Unauthorized -> _creditState.value =
+                    _creditState.value.copy(error = REASON_SESSION_EXPIRED)
+                is CreditResult.InsufficientCredits -> Unit
+                is CreditResult.Failed -> _creditState.value =
+                    _creditState.value.copy(error = result.reason)
+            }
+        }
+    }
+
+    /**
+     * Sends one question to the AI assistant. The server charges 2 credits per answer
+     * (doc 10.6.4); `402` is surfaced as [CreditState.insufficient] so the UI can prompt to
+     * subscribe (doc 10.3).
+     */
+    fun askAi(question: String) {
+        val trimmed = question.trim()
+        if (trimmed.isEmpty()) return
+        val token = sessionStore.currentSessionToken() ?: return
+        val api = creditApi ?: return
+        viewModelScope.launch {
+            _creditState.value = _creditState.value.copy(
+                asking = true,
+                question = trimmed,
+                answer = null,
+                error = null,
+                insufficient = false
+            )
+            val requestId = UUID.randomUUID().toString()
+            when (val result = api.ask(token, requestId, trimmed)) {
+                is CreditResult.Success -> _creditState.value = _creditState.value.copy(
+                    asking = false,
+                    answer = result.value.answer,
+                    credits = result.value.credits
+                )
+                CreditResult.Unauthorized -> _creditState.value = _creditState.value.copy(
+                    asking = false,
+                    error = REASON_SESSION_EXPIRED
+                )
+                is CreditResult.InsufficientCredits -> _creditState.value = _creditState.value.copy(
+                    asking = false,
+                    insufficient = true,
+                    credits = result.credits
+                )
+                is CreditResult.Failed -> _creditState.value = _creditState.value.copy(
+                    asking = false,
+                    error = result.reason
+                )
+            }
+        }
+    }
+
+    fun clearAiAnswer() {
+        _creditState.value = _creditState.value.copy(answer = null, question = null, error = null)
+    }
+
     private fun StoredAccount.toAccountState(): AccountState =
         AccountState(uid = uid, displayName = displayName)
 
@@ -294,7 +376,8 @@ class MainViewModel(
         private val sessionStore: SessionStore,
         private val authClient: GoogleAuthClient,
         private val authApi: GoogleAuthApi = UnconfiguredGoogleAuthApi(),
-        private val syncEngine: SyncEngine? = null
+        private val syncEngine: SyncEngine? = null,
+        private val creditApi: CreditApi? = null
     ) : ViewModelProvider.Factory {
         override fun <T : ViewModel> create(modelClass: Class<T>): T {
             if (!modelClass.isAssignableFrom(MainViewModel::class.java)) {
@@ -308,7 +391,8 @@ class MainViewModel(
                         sessionStore,
                         authClient,
                         authApi,
-                        syncEngine
+                        syncEngine,
+                        creditApi
                     )
                 )
             )
