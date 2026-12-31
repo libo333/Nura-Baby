@@ -6,11 +6,13 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
@@ -18,6 +20,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
@@ -26,8 +29,11 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.List
+import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.DateRange
+import androidx.compose.material.icons.filled.Face
 import androidx.compose.material.icons.filled.Home
+import androidx.compose.material.icons.filled.LocalDrink
 import androidx.compose.material.icons.filled.Person
 import androidx.compose.material.icons.filled.Star
 import androidx.compose.material3.AlertDialog
@@ -36,6 +42,7 @@ import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.Icon
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.NavigationBar
 import androidx.compose.material3.NavigationBarItem
@@ -46,6 +53,7 @@ import androidx.compose.material3.SnackbarDuration
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.SnackbarResult
+import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -59,6 +67,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
@@ -75,6 +84,8 @@ import com.nurababy.app.data.CareType
 import com.nurababy.app.data.SleepRecordEntity
 import com.nurababy.app.data.SleepType
 import com.nurababy.app.data.credit.CreditApi
+import com.nurababy.app.notification.ReminderScheduler
+import com.nurababy.app.notification.ReminderSettings
 import com.nurababy.app.notification.SleepTimerNotifier
 import com.nurababy.app.prediction.SleepPredictor
 import com.nurababy.app.prediction.SleepSuggestion
@@ -109,6 +120,8 @@ fun NuraBabyApp(viewModel: MainViewModel) {
     val activeRecord = state.records.firstOrNull { it.endedAt == null }
     val lifecycleOwner = LocalLifecycleOwner.current
     val context = LocalContext.current
+    val reminderSettings = remember { ReminderSettings(context) }
+    var reminderEnabled by remember { mutableStateOf(reminderSettings.isEnabled()) }
     var canPostNotifications by remember {
         mutableStateOf(SleepTimerNotifier.canPostNotifications(context))
     }
@@ -122,6 +135,12 @@ fun NuraBabyApp(viewModel: MainViewModel) {
     }
     LaunchedEffect(activeRecord?.id, canPostNotifications) {
         SleepTimerNotifier.sync(context, activeRecord, state.baby?.name)
+    }
+    // Doc 17.5: re-arm the "next sleep in 30 minutes" reminder whenever the records or the
+    // reminder switch change, so the job always tracks the latest prediction.
+    LaunchedEffect(state.records, state.baby?.birthDate, reminderEnabled, isForeground) {
+        if (!isForeground) return@LaunchedEffect
+        ReminderScheduler.reschedule(context, reminderEnabled)
     }
 
     DisposableEffect(lifecycleOwner) {
@@ -215,10 +234,15 @@ fun NuraBabyApp(viewModel: MainViewModel) {
                     baby = checkNotNull(state.baby),
                     account = account,
                     syncStatus = syncStatus,
+                    reminderEnabled = reminderEnabled,
                     signInAvailable = viewModel.isSignInAvailable,
                     onSignIn = { viewModel.signIn(context) },
                     onSignOut = { viewModel.signOut() },
                     onSyncNow = { viewModel.syncNow() },
+                    onReminderChange = { enabled ->
+                        reminderEnabled = enabled
+                        reminderSettings.setEnabled(enabled)
+                    },
                     onEdit = { showBabyEditor = true }
                 )
 
@@ -342,6 +366,12 @@ private fun HomeScreen(
                 it.startedAt.toLocalDate() == now.toLocalDate()
         }
     }
+    // Sleep and care records interleaved by start time so the timeline reads chronologically.
+    val timelineItems = remember(records, todayCare) {
+        val sleeps = records.take(6).map { TimelineEntry.Sleep(it) }
+        val cares = todayCare.map { TimelineEntry.Care(it) }
+        (sleeps + cares).sortedByDescending { it.startedAt }
+    }
     LazyColumn(
         modifier = modifier.fillMaxSize(),
         verticalArrangement = Arrangement.spacedBy(14.dp),
@@ -377,16 +407,19 @@ private fun HomeScreen(
                 horizontalArrangement = Arrangement.spacedBy(10.dp)
             ) {
                 QuickActionButton(
+                    icon = Icons.Default.LocalDrink,
                     label = stringResource(R.string.quick_feeding),
                     onClick = { onAddCare(CareType.FEEDING) },
                     modifier = Modifier.weight(1f)
                 )
                 QuickActionButton(
+                    icon = Icons.Default.Face,
                     label = stringResource(R.string.quick_care),
                     onClick = { onAddCare(CareType.DIAPER) },
                     modifier = Modifier.weight(1f)
                 )
                 QuickActionButton(
+                    icon = Icons.Default.Add,
                     label = stringResource(R.string.add_sleep),
                     onClick = onAddManual,
                     modifier = Modifier.weight(1f)
@@ -405,13 +438,16 @@ private fun HomeScreen(
             )
         }
         if (records.isEmpty() && todayCare.isEmpty()) {
-            item { Text(stringResource(R.string.empty_sleep_records)) }
+            item { EmptyTimelineHint(onAddManual = onAddManual) }
         } else {
-            items(records.take(6), key = { "s-${it.id}" }) { record ->
-                TimelineRow(record = record, now = now)
-            }
-            items(todayCare, key = { "c-${it.id}" }) { record ->
-                CareRecordRow(record = record, onDelete = { onDeleteCare(record.id) })
+            items(timelineItems, key = { it.key }) { entry ->
+                when (entry) {
+                    is TimelineEntry.Sleep -> TimelineRow(record = entry.record, now = now)
+                    is TimelineEntry.Care -> CareRecordRow(
+                        record = entry.record,
+                        onDelete = { onDeleteCare(entry.record.id) }
+                    )
+                }
             }
         }
     }
@@ -542,6 +578,50 @@ private fun CoreSecondaryButton(label: Int, onClick: () -> Unit, modifier: Modif
 }
 
 
+/** One row of today's timeline: either a sleep record or a care record. */
+private sealed interface TimelineEntry {
+    val startedAt: Long
+    val key: String
+
+    data class Sleep(val record: SleepRecordEntity) : TimelineEntry {
+        override val startedAt: Long get() = record.startedAt
+        override val key: String get() = "s-${record.id}"
+    }
+
+    data class Care(val record: CareRecordEntity) : TimelineEntry {
+        override val startedAt: Long get() = record.startedAt
+        override val key: String get() = "c-${record.id}"
+    }
+}
+
+/** Friendly empty state for the timeline: a hint plus a shortcut to add the first record. */
+@Composable
+private fun EmptyTimelineHint(onAddManual: () -> Unit) {
+    Card(modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(20.dp)) {
+        Column(
+            modifier = Modifier.padding(18.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp),
+            horizontalAlignment = Alignment.CenterHorizontally
+        ) {
+            Text(
+                text = stringResource(R.string.empty_timeline_title),
+                style = MaterialTheme.typography.titleMedium
+            )
+            Text(
+                text = stringResource(R.string.empty_timeline_note),
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+            OutlinedButton(
+                onClick = onAddManual,
+                modifier = Modifier.heightIn(min = 56.dp)
+            ) {
+                Text(stringResource(R.string.add_sleep))
+            }
+        }
+    }
+}
+
 /** Next sleep window plus the countdown that Napper users keep quoting as the core value. */
 @Composable
 private fun NextSleepLine(suggestion: SleepSuggestion?, now: Long) {
@@ -560,7 +640,7 @@ private fun NextSleepLine(suggestion: SleepSuggestion?, now: Long) {
         )
         return
     }
-    Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
         Text(
             text = stringResource(R.string.suggestion_window, earliest.toClockTime(), latest.toClockTime()),
             color = MaterialTheme.colorScheme.onPrimary,
@@ -576,6 +656,18 @@ private fun NextSleepLine(suggestion: SleepSuggestion?, now: Long) {
             },
             color = MaterialTheme.colorScheme.onPrimary,
             style = MaterialTheme.typography.titleMedium
+        )
+        // Progress through the wake window: 0% at the last wake-up, 100% at the latest start.
+        val awakeMinutes = suggestion.awakeMinutes ?: 0
+        val span = (suggestion.wakeWindow.maxMinutes - suggestion.wakeWindow.minMinutes)
+            .coerceAtLeast(1)
+        val progress = ((awakeMinutes - suggestion.wakeWindow.minMinutes).toFloat() / span)
+            .coerceIn(0f, 1f)
+        LinearProgressIndicator(
+            progress = { progress },
+            modifier = Modifier.fillMaxWidth().height(4.dp).clip(RoundedCornerShape(2.dp)),
+            color = MaterialTheme.colorScheme.onPrimary,
+            trackColor = MaterialTheme.colorScheme.onPrimary.copy(alpha = 0.3f)
         )
     }
 }
@@ -608,48 +700,57 @@ private fun TodaySummaryCard(todaySleep: Long, napCount: Int) {
 
 @Composable
 private fun QuickActionButton(
+    icon: ImageVector,
     label: String,
     onClick: () -> Unit,
     modifier: Modifier = Modifier
 ) {
     OutlinedButton(
         onClick = onClick,
-        modifier = modifier.heightIn(min = 56.dp)
+        modifier = modifier.heightIn(min = 56.dp),
+        contentPadding = PaddingValues(horizontal = 8.dp, vertical = 8.dp)
     ) {
-        Text(label, style = MaterialTheme.typography.bodyMedium)
+        Column(horizontalAlignment = Alignment.CenterHorizontally) {
+            Icon(
+                imageVector = icon,
+                contentDescription = null,
+                modifier = Modifier.size(22.dp)
+            )
+            Text(label, style = MaterialTheme.typography.labelMedium)
+        }
     }
 }
 
 /** One compact line in today's timeline: time range, type and duration. */
-/** Entry point to the AI assistant on Home, showing the remaining credit balance. */
+/** Entry point to the AI assistant on Home: one compact row showing the remaining credits. */
 @Composable
 private fun AiAssistantEntryCard(credits: Int?, onOpen: () -> Unit) {
     Card(
-        modifier = Modifier.fillMaxWidth(),
+        modifier = Modifier.fillMaxWidth().clickable(onClick = onOpen),
         shape = RoundedCornerShape(20.dp)
     ) {
-        Column(Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
+        Row(
+            modifier = Modifier.padding(horizontal = 18.dp, vertical = 14.dp).fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
                 Text(stringResource(R.string.ai_title), style = MaterialTheme.typography.titleMedium)
                 Text(
-                    text = if (credits == null) "" else {
-                        if (credits > 0) stringResource(R.string.ai_credits, credits)
-                        else stringResource(R.string.ai_credits_none)
-                    },
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.primary
+                    text = stringResource(R.string.ai_entry),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
             }
-            Button(
-                onClick = onOpen,
-                modifier = Modifier.fillMaxWidth().heightIn(min = 56.dp)
-            ) {
-                Text(stringResource(R.string.ai_entry), fontWeight = FontWeight.SemiBold)
-            }
+            Text(
+                text = if (credits == null) "" else {
+                    if (credits > 0) stringResource(R.string.ai_credits, credits)
+                    else stringResource(R.string.ai_credits_none)
+                },
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.primary,
+                fontWeight = FontWeight.Medium
+            )
         }
     }
 }
@@ -810,10 +911,12 @@ private fun ProfileScreen(
     baby: BabyEntity,
     account: AccountState,
     syncStatus: SyncStatus,
+    reminderEnabled: Boolean,
     signInAvailable: Boolean,
     onSignIn: () -> Unit,
     onSignOut: () -> Unit,
     onSyncNow: () -> Unit,
+    onReminderChange: (Boolean) -> Unit,
     onEdit: () -> Unit
 ) {
     Column(
@@ -889,6 +992,7 @@ private fun ProfileScreen(
             status = syncStatus,
             onSyncNow = onSyncNow
         )
+        ReminderCard(enabled = reminderEnabled, onChange = onReminderChange)
         Text(stringResource(R.string.local_storage_note), style = MaterialTheme.typography.bodySmall)
     }
 }
@@ -953,6 +1057,32 @@ private fun SyncCard(
         }
     }
 }
+
+/** "Nap reminders" switch (development doc 17.5). */
+@Composable
+private fun ReminderCard(enabled: Boolean, onChange: (Boolean) -> Unit) {
+    Card(modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(20.dp)) {
+        Row(
+            modifier = Modifier.padding(18.dp).fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                Text(
+                    text = stringResource(R.string.reminder_setting_title),
+                    style = MaterialTheme.typography.titleMedium
+                )
+                Text(
+                    text = stringResource(R.string.reminder_setting_note),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
+            Switch(checked = enabled, onCheckedChange = onChange)
+        }
+    }
+}
+
 
 @Composable
 private fun BabyProfileDialog(
@@ -1213,20 +1343,6 @@ private fun InsightsScreen(
                 ) { Text(stringResource(R.string.records_all)) }
             }
         }
-        if (showCalendar) {
-            item {
-                val calendarMonth = remember(today) { YearMonth.from(today) }
-                val markedDays = remember(records) { daysWithRecords(records) }
-                var month by remember(today) { mutableStateOf(calendarMonth) }
-                SleepCalendarCard(
-                    month = month,
-                    markedDays = markedDays,
-                    selectedDay = null,
-                    onMonthChange = { month = it },
-                    onDaySelected = {}
-                )
-            }
-        }
         if (showAllRecords) {
             item {
                 OutlinedButton(
@@ -1244,7 +1360,38 @@ private fun InsightsScreen(
             }
         }
     }
+    if (showCalendar) {
+        CalendarDialog(records = records, today = today, onDismiss = { showCalendar = false })
+    }
 }
+
+@Composable
+private fun CalendarDialog(
+    records: List<SleepRecordEntity>,
+    today: LocalDate,
+    onDismiss: () -> Unit
+) {
+    val markedDays = remember(records) { daysWithRecords(records) }
+    var month by remember(today) { mutableStateOf(YearMonth.from(today)) }
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text(stringResource(R.string.records_calendar)) },
+        text = {
+            SleepCalendarCard(
+                month = month,
+                markedDays = markedDays,
+                selectedDay = null,
+                onMonthChange = { month = it },
+                onDaySelected = {}
+            )
+        },
+        confirmButton = {
+            TextButton(onClick = onDismiss) { Text(stringResource(R.string.cancel)) }
+        }
+    )
+}
+
+
 
 
 

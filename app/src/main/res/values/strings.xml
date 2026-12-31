@@ -150,4 +150,12 @@
     <string name="ai_sign_in_required">Sign in to use the AI assistant.</string>
     <string name="ai_error">Could not reach the assistant. Please try again.</string>
     <string name="ai_disclaimer">A general suggestion, not medical advice.</string>
+    <string name="reminder_channel_name">Nap reminders</string>
+    <string name="reminder_channel_description">Reminds you 30 minutes before the next suggested sleep window.</string>
+    <string name="reminder_title">Nap time coming up</string>
+    <string name="reminder_text">%1$s may be ready to sleep in %2$d minutes.</string>
+    <string name="reminder_setting_title">Nap reminders</string>
+    <string name="reminder_setting_note">Remind me 30 minutes before the next sleep window.</string>
+    <string name="empty_timeline_title">Nothing recorded yet</string>
+    <string name="empty_timeline_note">Start a sleep timer or add a past session to see today\'s timeline.</string>
 </resources>
